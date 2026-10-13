@@ -1,49 +1,74 @@
-from pathlib import Path
-from .preprocessing import load_and_preprocess_viirs
+"""
+End-to-end GeoSentinel ML pipeline.
+
+    detections
+      -> preprocess (night filter, cross-sensor normalisation)
+      -> event formation (daily complete linkage + temporal union-find)
+      -> feature engineering (frozen 11 + spread dynamics)
+      -> OSM context enrichment (nearest industrial entity per class)
+      -> burst context (co-located contemporaneous sibling events)
+      -> behaviour model (frozen RobustScaler + KMeans)
+      -> anomaly strength (Isolation Forest / robust z-score)
+      -> domain decision (three-class + confidence + evidence)
+      -> priority scoring (transparent weighted composite)
+
+Returns one row per thermal event, ready for the API layer.
+"""
+
+import logging
+
+from .anomaly import compute_anomaly_strength
+from .context import add_burst_context, enrich_with_context
+from .decision import apply_domain_decision
 from .event_formation import form_events
 from .feature_engineering import calculate_event_features
-from .context import enrich_with_context
 from .model import BehaviorModel
-from .decision import apply_domain_decision
+from .preprocessing import load_and_preprocess_viirs
+from .scoring import compute_priority
+
+logger = logging.getLogger(__name__)
+
 
 class MLPipeline:
+    """Stateless predictor built on the frozen behaviour model."""
+
     def __init__(self, artifacts_dir=None):
-        """
-        Initialize the ML pipeline with the frozen behavior model.
-        """
         self.model = BehaviorModel(artifacts_dir)
-        
+
     def predict(self, viirs_data, osm_data=None):
         """
         Run the complete prediction pipeline.
-        
+
         Args:
-            viirs_data: Path to VIIRS CSV or a pandas DataFrame
-            osm_data: Path to OSM points CSV or a pandas DataFrame
-            
+            viirs_data: path to a detections CSV or a pandas DataFrame.
+            osm_data: path to osm_points.csv or a DataFrame. When None,
+                contextual evidence is disabled and the pipeline degrades
+                gracefully to thermal/temporal reasoning only.
+
         Returns:
-            A pandas DataFrame containing the final predictions and event features.
+            DataFrame with one row per event, or None when there is
+            nothing to classify.
         """
-        # 1. Preprocessing
         detections = load_and_preprocess_viirs(viirs_data)
         if len(detections) == 0:
-            return None # No valid detections
-            
-        # 2. Event Formation
+            logger.info("Pipeline: no valid detections after preprocessing.")
+            return None
+
         event_mapping = form_events(detections)
         if len(event_mapping) == 0:
+            logger.info("Pipeline: event formation produced no events.")
             return None
-            
-        # 3. Feature Engineering
+
         events_df = calculate_event_features(detections, event_mapping)
-        
-        # 4. Context Enrichment
         events_df = enrich_with_context(events_df, osm_data)
-        
-        # 5. Behavior Prediction
+        events_df = add_burst_context(events_df)
         events_df = self.model.predict(events_df)
-        
-        # 6. Domain Decision
-        final_events = apply_domain_decision(events_df)
-        
-        return final_events
+        events_df = compute_anomaly_strength(events_df)
+        events_df = apply_domain_decision(events_df)
+        events_df = compute_priority(events_df)
+
+        logger.info(
+            "Pipeline complete: %d detections -> %d events",
+            len(detections), len(events_df),
+        )
+        return events_df

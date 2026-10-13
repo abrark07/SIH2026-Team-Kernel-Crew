@@ -1,37 +1,69 @@
-﻿import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import ThermalMap from "../components/ThermalMap";
+
 import PriorityWatchlist from "../components/PriorityWatchlist";
-import { fetchHotspots, fetchDashboardSummary } from "../api/hotspots";
-import { hotspots as mockHotspots } from "../data/hotspots";
+import ThermalMap from "../components/ThermalMap";
+import { useGeoSentinel } from "../hooks/useGeoSentinel";
+
+function StatusBanner({ isDemo, analysis, summary, onRun }) {
+  if (analysis.running) {
+    return (
+      <div className="px-6 py-2 bg-teal/10 border-b border-teal/20 text-xs text-teal flex items-center gap-2">
+        <span className="w-1.5 h-1.5 rounded-full bg-teal animate-pulse" />
+        <span>
+          {analysis.message || "Analysis running…"}
+          {analysis.detectionCount != null &&
+            ` (${analysis.detectionCount.toLocaleString()} detections fetched)`}
+        </span>
+      </div>
+    );
+  }
+
+  if (analysis.error) {
+    return (
+      <div className="px-6 py-2 bg-red-50 border-b border-red-200 text-xs text-red-700 flex items-center justify-between gap-4">
+        <span>Analysis failed: {analysis.error}</span>
+        <button onClick={onRun} className="underline shrink-0">Retry</button>
+      </div>
+    );
+  }
+
+  if (isDemo) {
+    return (
+      <div className="px-6 py-2 bg-gold/10 border-b border-gold/30 text-xs text-charcoal flex items-center justify-between gap-4">
+        <span>
+          <span className="font-semibold">Demonstration data.</span> No completed analysis
+          run is available from the backend — these events are illustrative, not
+          satellite observations.
+        </span>
+        <button
+          onClick={onRun}
+          className="shrink-0 bg-teal text-ivory px-3 py-1 rounded text-xs hover:bg-teal/90"
+        >
+          Run live analysis
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="px-6 py-2 bg-teal/5 border-b border-teal/10 text-xs text-charcoal/70 flex items-center justify-between gap-4">
+      <span>
+        Live results
+        {summary?.latest_run_id && ` from ${summary.latest_run_id}`}
+        {summary?.total_detections != null &&
+          ` · ${summary.total_detections.toLocaleString()} FIRMS detections clustered into ${summary.total_events} events`}
+      </span>
+      <button onClick={onRun} className="text-teal underline shrink-0">
+        Re-run analysis
+      </button>
+    </div>
+  );
+}
 
 export default function Dashboard() {
-  const [hotspots, setHotspots] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [usingMockData, setUsingMockData] = useState(false);
+  const { hotspots, summary, isDemo, loading, analysis, runAnalysis } = useGeoSentinel();
   const [selectedId, setSelectedId] = useState(null);
-  const [summary, setSummary] = useState(null);
-
-  useEffect(() => {
-    async function loadData() {
-      const liveData = await fetchHotspots();
-      if (liveData && liveData.length > 0) {
-        setHotspots(liveData);
-        setUsingMockData(false);
-      } else {
-        setHotspots(mockHotspots);
-        setUsingMockData(true);
-      }
-
-      const liveSummary = await fetchDashboardSummary();
-      if (liveSummary && liveSummary.total_events > 0) {
-        setSummary(liveSummary);
-      }
-
-      setLoading(false);
-    }
-    loadData();
-  }, []);
 
   if (loading) {
     return (
@@ -44,34 +76,50 @@ export default function Dashboard() {
             Scanning thermal signatures across India
           </p>
           <div className="flex gap-1.5 mt-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-gold animate-bounce" style={{ animationDelay: "0ms" }} />
-            <span className="w-1.5 h-1.5 rounded-full bg-gold animate-bounce" style={{ animationDelay: "150ms" }} />
-            <span className="w-1.5 h-1.5 rounded-full bg-gold animate-bounce" style={{ animationDelay: "300ms" }} />
+            {[0, 150, 300].map((delay) => (
+              <span
+                key={delay}
+                className="w-1.5 h-1.5 rounded-full bg-gold animate-bounce"
+                style={{ animationDelay: `${delay}ms` }}
+              />
+            ))}
           </div>
         </div>
       </div>
     );
   }
 
+  const industrial = hotspots.filter((h) => h.classification === "Industrial").length;
+  const abnormal = hotspots.filter((h) => h.behaviorStatus === "Abnormal").length;
+
   return (
     <div className="h-screen w-screen flex flex-col bg-ivory overflow-hidden">
       <header className="flex justify-between items-center px-6 py-4 border-b border-charcoal/10 flex-shrink-0">
         <div>
-          <h1 className="font-serif text-3xl text-teal font-extrabold tracking-tight">GeoSentinel</h1>
-          <p className="text-xs text-gray-500">Industrial Thermal Intelligence - PS 26162</p>
+          <h1 className="font-serif text-3xl text-teal font-extrabold tracking-tight">
+            GeoSentinel
+          </h1>
+          <p className="text-xs text-gray-500">
+            Industrial Thermal Intelligence &middot; SIH 2026 &middot; PS 26162
+          </p>
         </div>
         <div className="flex items-center gap-4">
           <Link to="/list" className="text-xs text-gold underline font-sans">
-            Priority Rankings
+            Priority rankings
           </Link>
           <span className="text-xs text-charcoal font-mono">
-            {summary
-              ? `${summary.total_events} events - ${summary.high_risk_events} high risk`
-              : `${hotspots.length} sources - updated 2 min ago`}
-            {usingMockData && " (demo data)"}
+            {hotspots.length} events &middot; {industrial} industrial &middot; {abnormal} abnormal
           </span>
         </div>
       </header>
+
+      <StatusBanner
+        isDemo={isDemo}
+        analysis={analysis}
+        summary={summary}
+        onRun={() => runAnalysis()}
+      />
+
       <div className="flex flex-1 min-h-0">
         <div className="w-[68%] h-full">
           <ThermalMap

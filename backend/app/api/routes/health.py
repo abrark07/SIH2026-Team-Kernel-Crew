@@ -1,24 +1,50 @@
 """
 GET /api/v1/health
 
-Simple health-check endpoint for development and integration testing.
+Health check that also reports whether the server is actually usable:
+a FIRMS key, the OSM context dataset and the frozen ML artifacts all
+have to be present for an analysis to produce real results.
 """
+
+from pathlib import Path
 
 from fastapi import APIRouter
 from pydantic import BaseModel
 
+from app.core.config import get_settings
+from app.core.dependencies import get_event_repository
+
 router = APIRouter(tags=["Health"])
+
+_BACKEND_ROOT = Path(__file__).resolve().parents[3]
 
 
 class HealthResponse(BaseModel):
     status: str = "ok"
+    version: str
+    firms_key_configured: bool
+    osm_context_available: bool
+    ml_artifacts_available: bool
+    latest_run_id: str | None = None
 
 
 @router.get(
     "/health",
     response_model=HealthResponse,
     summary="Health check",
-    description="Returns a simple status to confirm the API is running.",
+    description="Confirms the API is running and reports readiness of its dependencies.",
 )
 async def health_check() -> HealthResponse:
-    return HealthResponse()
+    settings = get_settings()
+    artifacts = _BACKEND_ROOT / "app" / "ML" / "artifacts"
+
+    return HealthResponse(
+        version=settings.APP_VERSION,
+        firms_key_configured=bool(settings.FIRMS_MAP_KEY),
+        osm_context_available=(_BACKEND_ROOT / "data" / "osm_points.csv").exists(),
+        ml_artifacts_available=(
+            (artifacts / "scaler.joblib").exists()
+            and (artifacts / "kmeans.joblib").exists()
+        ),
+        latest_run_id=get_event_repository().latest_run_id,
+    )

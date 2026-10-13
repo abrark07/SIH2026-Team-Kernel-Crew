@@ -1,18 +1,11 @@
-"""
-GET /api/v1/dashboard/summary
-"""
+"""GET /api/v1/dashboard/summary"""
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
-from app.repositories.event_repository import EventRepository
+from app.core.dependencies import get_dashboard_service
 from app.schemas.dashboard import DashboardSummary
-from app.services.dashboard_service import DashboardService
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
-
-# ── Singleton instances ─────────────────────────────────────────
-_event_repo = EventRepository()
-_dashboard_service = DashboardService(_event_repo)
 
 
 @router.get(
@@ -20,10 +13,10 @@ _dashboard_service = DashboardService(_event_repo)
     response_model=DashboardSummary,
     summary="Dashboard summary statistics",
     description=(
-        "Returns aggregate statistics for the frontend dashboard.  "
-        "Values are currently zero because the database and ML pipeline "
-        "are not yet integrated."
+        "Aggregate statistics for the most recent completed analysis run. "
+        "`has_data` is false when no run has completed yet, so the UI can "
+        "distinguish 'nothing analysed' from 'analysed, found nothing'."
     ),
 )
-async def get_summary() -> DashboardSummary:
-    return await _dashboard_service.get_summary()
+async def get_summary(service=Depends(get_dashboard_service)) -> DashboardSummary:
+    return await service.get_summary()

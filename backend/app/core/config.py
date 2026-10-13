@@ -1,22 +1,22 @@
 """
 Application settings loaded from environment variables.
 
-All sensitive values (e.g. FIRMS_MAP_KEY) are loaded here and never
-exposed through API responses.  Use `get_settings()` as a cached
+All sensitive values (notably FIRMS_MAP_KEY) are loaded here and never
+exposed through API responses or logs.  Use `get_settings()` as a cached
 singleton so the .env file is read only once.
 """
 
 from functools import lru_cache
 from typing import List
 
-from pydantic_settings import BaseSettings
 from pydantic import Field
+from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
-    """Central configuration — reads from environment / .env file."""
+    """Central configuration - reads from environment / .env file."""
 
-    # ── NASA FIRMS ──────────────────────────────────────────────
+    # --- NASA FIRMS ---------------------------------------------
     FIRMS_MAP_KEY: str = Field(
         default="",
         description="NASA FIRMS MAP_KEY (keep secret)",
@@ -35,17 +35,26 @@ class Settings(BaseSettings):
         description="HTTP timeout for FIRMS API requests (seconds)",
     )
 
-    # ── CORS ────────────────────────────────────────────────────
+    # --- Analysis guard rails -----------------------------------
+    MAX_ANALYSIS_DAYS: int = Field(
+        default=90,
+        description=(
+            "Hard ceiling on the analysis window. Protects the service "
+            "from an accidental multi-year, India-wide request."
+        ),
+    )
+
+    # --- CORS ---------------------------------------------------
     CORS_ORIGINS: str = Field(
         default="http://localhost:3000,http://localhost:5173",
         description="Comma-separated list of allowed CORS origins",
     )
 
-    # ── App metadata ────────────────────────────────────────────
-    APP_TITLE: str = "Industrial Fire Detection API"
-    APP_VERSION: str = "0.1.0"
+    # --- App metadata -------------------------------------------
+    APP_TITLE: str = "GeoSentinel API"
+    APP_VERSION: str = "0.2.0"
 
-    # ── helpers ─────────────────────────────────────────────────
+    # --- helpers ------------------------------------------------
     @property
     def cors_origin_list(self) -> List[str]:
         """Parse the comma-separated CORS_ORIGINS string into a list."""
@@ -55,10 +64,11 @@ class Settings(BaseSettings):
         "env_file": ".env",
         "env_file_encoding": "utf-8",
         "case_sensitive": True,
+        "extra": "ignore",
     }
 
 
 @lru_cache()
 def get_settings() -> Settings:
-    """Return a cached Settings instance (read .env once)."""
+    """Return a cached Settings instance (reads .env once)."""
     return Settings()

@@ -26,3 +26,12 @@ backend/.env
 # ── OS ──────────────────────────────────────────────────────────
 .DS_Store
 Thumbs.db
+
+# --- Frontend ---------------------------------------------------
+frontend/.env
+frontend/.env.local
+node_modules/
+dist/
+
+# --- Local data / temp ------------------------------------------
+backend/temp_test_data/

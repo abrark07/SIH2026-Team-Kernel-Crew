@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    name: Backend (pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt pytest
+
+      - name: Verify the frozen ML artifacts load
+        run: |
+          python -c "
+          from app.ML.model import BehaviorModel
+          m = BehaviorModel()
+          assert m.persistent_cluster == 1, 'frozen cluster semantics changed'
+          print('artifacts OK, persistent cluster =', m.persistent_cluster)
+          "
+
+      - name: Run tests
+        run: python -m pytest tests/ -q
+
+  frontend:
+    name: Frontend (lint, test, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # `npm install`, not `npm ci`: the committed lockfile predates the
+      # package.json change that moved the Windows-only lightningcss binary
+      # into optionalDependencies. Switch to `npm ci` once the lockfile has
+      # been regenerated and committed.
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Lint
+        run: npx eslint src
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build

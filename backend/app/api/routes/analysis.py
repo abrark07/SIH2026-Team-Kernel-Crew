@@ -1,27 +1,22 @@
 """
-POST /api/v1/analysis/run           — start an analysis
-GET  /api/v1/analysis/runs/{run_id} — check status of a run
+POST /api/v1/analysis/run           - start an analysis
+GET  /api/v1/analysis/runs          - list recent runs
+GET  /api/v1/analysis/runs/{run_id} - poll one run
 """
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 
+from app.core.config import get_settings
+from app.core.dependencies import get_analysis_repository, get_analysis_service
 from app.schemas.analysis import (
     AnalysisRequest,
     AnalysisResponse,
     AnalysisRunStatus,
+    AnalysisRunSummary,
     RunNotFoundError,
 )
-from app.services.analysis_service import AnalysisService
-from app.services.firms_service import FirmsService
-from app.repositories.analysis_repository import AnalysisRepository
 
 router = APIRouter(prefix="/analysis", tags=["Analysis"])
-
-# ── Singleton instances (shared across requests) ───────────────
-# In a production app these would be managed via dependency injection.
-_analysis_repo = AnalysisRepository()
-_firms_service = FirmsService()
-_analysis_service = AnalysisService(_analysis_repo, _firms_service)
 
 
 @router.post(
@@ -31,18 +26,58 @@ _analysis_service = AnalysisService(_analysis_repo, _firms_service)
     summary="Start an analysis run",
     description=(
         "Submit a bounding box and date range to begin thermal-anomaly "
-        "analysis.  Returns immediately with a run ID.  The ML pipeline "
-        "integration is pending — this endpoint is integration-ready."
+        "analysis. Returns immediately with a run ID; the pipeline runs in "
+        "the background. Poll GET /analysis/runs/{run_id} for progress, then "
+        "GET /events for the classified results."
     ),
 )
-async def run_analysis(request: AnalysisRequest) -> AnalysisResponse:
-    try:
-        return await _analysis_service.start_analysis(request)
-    except Exception as exc:
+async def run_analysis(
+    request: AnalysisRequest,
+    background_tasks: BackgroundTasks,
+    service=Depends(get_analysis_service),
+) -> AnalysisResponse:
+    settings = get_settings()
+
+    if not settings.FIRMS_MAP_KEY:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="An unexpected error occurred while starting the analysis.",
-        ) from exc
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "FIRMS_MAP_KEY is not configured on the server, so no "
+                "detections can be fetched. Set it in backend/.env."
+            ),
+        )
+
+    window_days = (request.end_date - request.start_date).days + 1
+    if window_days > settings.MAX_ANALYSIS_DAYS:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                f"Requested window of {window_days} days exceeds the "
+                f"{settings.MAX_ANALYSIS_DAYS}-day limit."
+            ),
+        )
+
+    response = await service.start_analysis(request)
+    background_tasks.add_task(service.execute_analysis, response.run_id, request)
+    return response
+
+
+@router.get(
+    "/runs",
+    response_model=list[AnalysisRunSummary],
+    summary="List recent analysis runs",
+)
+async def list_runs(repo=Depends(get_analysis_repository)) -> list[AnalysisRunSummary]:
+    runs = await repo.list_runs()
+    return [
+        AnalysisRunSummary(
+            run_id=run["run_id"],
+            status=run["status"],
+            created_at=run.get("created_at"),
+            event_count=run.get("event_count"),
+        )
+        for run in runs
+    ]
 
 
 @router.get(
@@ -50,25 +85,17 @@ async def run_analysis(request: AnalysisRequest) -> AnalysisResponse:
     response_model=AnalysisRunStatus,
     responses={404: {"model": RunNotFoundError}},
     summary="Get analysis run status",
-    description=(
-        "Returns the current status of an analysis run.  "
-        "Use the run_id returned by POST /analysis/run."
-    ),
 )
-async def get_run_status(run_id: str) -> AnalysisRunStatus:
-    run = await _analysis_repo.get_run(run_id)
+async def get_run_status(
+    run_id: str, repo=Depends(get_analysis_repository)
+) -> AnalysisRunStatus:
+    run = await repo.get_run(run_id)
     if run is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Analysis run '{run_id}' not found.",
         )
-    return AnalysisRunStatus(
-        run_id=run["run_id"],
-        status=run["status"],
-        created_at=run.get("created_at"),
-        bbox=run.get("bbox"),
-        start_date=run.get("start_date"),
-        end_date=run.get("end_date"),
-        result=run.get("result"),
-    )
-
+    return AnalysisRunStatus(**{
+        key: run.get(key)
+        for key in AnalysisRunStatus.model_fields
+    })

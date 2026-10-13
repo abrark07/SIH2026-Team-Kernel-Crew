@@ -66,6 +66,15 @@ class AnalysisRequest(BaseModel):
         return self
 
 
+class AnalysisRunSummary(BaseModel):
+    """One row in GET /api/v1/analysis/runs."""
+
+    run_id: str
+    status: str
+    created_at: Optional[str] = None
+    event_count: Optional[int] = None
+
+
 class AnalysisResponse(BaseModel):
     """Response for POST /api/v1/analysis/run."""
 
@@ -78,12 +87,22 @@ class AnalysisRunStatus(BaseModel):
     """Response for GET /api/v1/analysis/runs/{run_id}."""
 
     run_id: str = Field(..., description="Unique identifier for this analysis run")
-    status: str = Field(..., description="Current status of the run")
+    status: str = Field(
+        ...,
+        description="queued | fetching | running | completed | failed",
+    )
+    message: Optional[str] = Field(None, description="Human-readable progress note")
     created_at: Optional[str] = Field(None, description="ISO timestamp of run creation")
     bbox: Optional[List[float]] = Field(None, description="Bounding box used")
     start_date: Optional[str] = Field(None, description="Analysis period start")
     end_date: Optional[str] = Field(None, description="Analysis period end")
-    result: Optional[dict] = Field(None, description="Analysis results")
+    detection_count: Optional[int] = Field(
+        None, description="Raw FIRMS detections fetched"
+    )
+    event_count: Optional[int] = Field(
+        None, description="Thermal events produced by the pipeline"
+    )
+    error: Optional[str] = Field(None, description="Failure reason, if any")
 
 
 class RunNotFoundError(BaseModel):

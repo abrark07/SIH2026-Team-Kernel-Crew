@@ -1,14 +1,36 @@
-﻿import { Link } from "react-router-dom";
-import { hotspots } from "../data/hotspots";
-import { classStyle } from "../data/classificationStyle";
-import { behaviorStyle } from "../data/behaviorStyle";
+import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+
+import { BEHAVIOR_STATUSES, behaviorStyleOf } from "../data/behaviorStyle";
+import { CLASSIFICATIONS, classStyleOf } from "../data/classificationStyle";
+import { count, num, percent } from "../data/format";
+import { useGeoSentinel } from "../hooks/useGeoSentinel";
+
+const ALL = "All";
 
 export default function ListView() {
-  const ranked = [...hotspots].sort((a, b) => b.priorityScore - a.priorityScore);
-  const industrialCount = hotspots.filter((h) => h.classification === "Industrial Source").length;
-  const wildfireCount = hotspots.filter((h) => h.classification === "Wildfire").length;
-  const anomalyCount = hotspots.filter((h) => h.classification === "Anomaly").length;
-  const abnormalCount = hotspots.filter((h) => h.behaviorStatus === "Abnormal").length;
+  const { hotspots, isDemo, loading } = useGeoSentinel();
+  const [classFilter, setClassFilter] = useState(ALL);
+  const [behaviorFilter, setBehaviorFilter] = useState(ALL);
+
+  const ranked = useMemo(
+    () =>
+      hotspots
+        .filter((h) => classFilter === ALL || h.classification === classFilter)
+        .filter((h) => behaviorFilter === ALL || h.behaviorStatus === behaviorFilter)
+        .sort((a, b) => (b.priorityScore ?? 0) - (a.priorityScore ?? 0)),
+    [hotspots, classFilter, behaviorFilter]
+  );
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-ivory p-8">
+        <p className="text-sm text-charcoal/50">Loading thermal events…</p>
+      </div>
+    );
+  }
+
+  const countBy = (predicate) => hotspots.filter(predicate).length;
 
   return (
     <div className="min-h-screen bg-ivory p-8">
@@ -16,110 +38,147 @@ export default function ListView() {
         <div>
           <h1 className="font-serif text-3xl text-teal font-bold">Priority Rankings</h1>
           <p className="text-sm italic text-gray-500 mt-1">
-            Segregated by classification, ranked by population impact and behavioural deviation
+            Segregated by source type, ranked by the composite priority score
           </p>
         </div>
         <Link to="/" className="text-gold underline font-sans text-sm">
-          Map - List
+          Back to map
         </Link>
       </div>
 
+      {isDemo && (
+        <p className="inline-block text-xs bg-gold/15 border border-gold/30 text-charcoal rounded px-2 py-1 mb-3">
+          Demonstration data &mdash; not satellite observations.
+        </p>
+      )}
+
       <p className="text-xs text-charcoal mb-6">
-        {industrialCount} Industrial Sources - {wildfireCount} Wildfires - {anomalyCount} Anomalies -{" "}
-        <span className="font-semibold" style={{ color: behaviorStyle.Abnormal.color }}>
-          {abnormalCount} Abnormal Behaviour Flagged
+        {countBy((h) => h.classification === "Industrial")} industrial &middot;{" "}
+        {countBy((h) => h.classification === "Natural Fire")} natural fires &middot;{" "}
+        {countBy((h) => h.classification === "Uncertain")} uncertain &middot;{" "}
+        <span className="font-semibold" style={{ color: behaviorStyleOf("Abnormal").color }}>
+          {countBy((h) => h.behaviorStatus === "Abnormal")} flagged abnormal
         </span>
       </p>
 
       <div className="flex gap-8">
-        <div className="w-40 flex-shrink-0">
-          <div className="text-xs font-sans text-charcoal space-y-2">
-            <div className="text-gold underline cursor-pointer">All</div>
-            <div className="hover:text-gold cursor-pointer">Industrial Source</div>
-            <div className="hover:text-gold cursor-pointer">Wildfire</div>
-            <div className="hover:text-gold cursor-pointer">Anomaly</div>
-            <div className="border-t border-charcoal/10 pt-2 mt-2 text-[11px] text-gray-400 uppercase tracking-wide">
-              Behaviour
+        <div className="w-44 flex-shrink-0 text-xs font-sans text-charcoal space-y-1.5">
+          <div className="text-[11px] text-gray-400 uppercase tracking-wide">Source type</div>
+          {[ALL, ...CLASSIFICATIONS].map((option) => (
+            <div
+              key={option}
+              onClick={() => setClassFilter(option)}
+              className={`cursor-pointer ${
+                classFilter === option ? "text-gold underline" : "hover:text-gold"
+              }`}
+            >
+              {option === ALL ? ALL : classStyleOf(option).label}
             </div>
-            <div className="hover:text-gold cursor-pointer">Abnormal</div>
-            <div className="hover:text-gold cursor-pointer">Elevated</div>
-            <div className="hover:text-gold cursor-pointer">Normal</div>
+          ))}
+
+          <div className="border-t border-charcoal/10 pt-2 mt-2 text-[11px] text-gray-400 uppercase tracking-wide">
+            Behaviour
           </div>
+          {[ALL, ...BEHAVIOR_STATUSES].map((option) => (
+            <div
+              key={option}
+              onClick={() => setBehaviorFilter(option)}
+              className={`cursor-pointer ${
+                behaviorFilter === option ? "text-gold underline" : "hover:text-gold"
+              }`}
+            >
+              {option}
+            </div>
+          ))}
         </div>
 
-        <table className="flex-1 border-collapse">
-          <thead>
-            <tr className="text-xs uppercase tracking-wider text-gray-500 border-b border-charcoal/20">
-              <th className="text-left py-2 font-sans font-normal">Rank</th>
-              <th className="text-left py-2 font-sans font-normal">Location</th>
-              <th className="text-left py-2 font-sans font-normal">Class</th>
-              <th className="text-left py-2 font-sans font-normal">Behaviour</th>
-              <th className="text-left py-2 font-sans font-normal">Priority Score</th>
-              <th className="text-left py-2 font-sans font-normal">Population Nearby</th>
-              <th className="text-left py-2 font-sans font-normal">FRP / Brightness</th>
-              <th className="text-left py-2 font-sans font-normal">Trend</th>
-            </tr>
-          </thead>
-          <tbody>
-            {ranked.map((h, i) => (
-              <tr
-                key={h.id}
-                className={`border-b border-charcoal/10 hover:bg-gold/5 ${
-                  i === 0 ? "bg-gold/10 border-l-4 border-gold" : ""
-                }`}
-              >
-                <td className="py-3 font-serif font-bold text-gold">
-                  {String(i + 1).padStart(2, "0")}
-                </td>
-                <td className="py-3">
-                  <Link to={`/facility/${h.id}`} className="font-serif text-sm hover:underline">
-                    {h.name}, {h.state}
-                  </Link>
-                </td>
-                <td className="py-3">
-                  <span
-                    className="inline-block w-2 h-2 rounded-full mr-2"
-                    style={{ background: classStyle[h.classification]?.color }}
-                  />
-                  <span className="text-xs">{h.classification}</span>
-                </td>
-                <td className="py-3">
-                  {h.behaviorStatus ? (
-                    <span
-                      className="text-[10px] text-white px-2 py-0.5 rounded"
-                      style={{ background: behaviorStyle[h.behaviorStatus].color }}
-                    >
-                      {h.behaviorStatus} ({h.deviationScore}%)
-                    </span>
-                  ) : (
-                    <span className="text-[10px] text-gray-400">-</span>
-                  )}
-                </td>
-                <td className="py-3">
-                  <div className="flex items-center gap-2">
-                    <span className="font-serif font-bold text-sm">{h.priorityScore}</span>
-                    <div className="w-16 bg-gray-200 h-1.5 rounded">
-                      <div
-                        className="bg-gold h-1.5 rounded"
-                        style={{ width: `${h.priorityScore * 10}%` }}
+        <div className="flex-1 overflow-x-auto">
+          {ranked.length === 0 ? (
+            <p className="text-sm text-gray-500 py-8">No events match these filters.</p>
+          ) : (
+            <table className="w-full border-collapse">
+              <thead>
+                <tr className="text-xs uppercase tracking-wider text-gray-500 border-b border-charcoal/20">
+                  {["Rank", "Location", "Type", "Behaviour", "Priority", "Confidence",
+                    "Active nights", "Peak FRP", "Nearest facility"].map((heading) => (
+                    <th key={heading} className="text-left py-2 font-sans font-normal whitespace-nowrap">
+                      {heading}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {ranked.map((h, i) => (
+                  <tr
+                    key={h.id}
+                    className={`border-b border-charcoal/10 hover:bg-gold/5 ${
+                      i === 0 ? "bg-gold/10" : ""
+                    }`}
+                  >
+                    <td className="py-3 font-serif font-bold text-gold">
+                      {String(i + 1).padStart(2, "0")}
+                    </td>
+                    <td className="py-3 pr-4">
+                      <Link
+                        to={`/facility/${encodeURIComponent(h.id)}`}
+                        className="font-serif text-sm hover:underline"
+                      >
+                        {h.name}
+                      </Link>
+                      {h.region && <span className="text-xs text-gray-400">, {h.region}</span>}
+                    </td>
+                    <td className="py-3 whitespace-nowrap">
+                      <span
+                        className="inline-block w-2 h-2 rounded-full mr-2"
+                        style={{ background: classStyleOf(h.classification).color }}
                       />
-                    </div>
-                  </div>
-                </td>
-                <td className="py-3 text-sm">{h.population.toLocaleString()}</td>
-                <td className="py-3 text-xs text-gray-500">
-                  {h.frp} MW / {h.brightness}K
-                </td>
-                <td className="py-3 text-xs">
-                  {h.trend === "rising" && "up rising"}
-                  {h.trend === "stable" && "stable"}
-                  {h.trend === "declining" && "down declining"}
-                  {h.trend === "seasonal" && "up seasonal"}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                      <span className="text-xs">{classStyleOf(h.classification).label}</span>
+                    </td>
+                    <td className="py-3">
+                      <span
+                        className="text-[10px] text-white px-2 py-0.5 rounded whitespace-nowrap"
+                        style={{ background: behaviorStyleOf(h.behaviorStatus).color }}
+                      >
+                        {h.behaviorStatus}
+                        {h.anomalyScore != null && ` (${Math.round(h.anomalyScore)})`}
+                      </span>
+                    </td>
+                    <td className="py-3">
+                      <div className="flex items-center gap-2">
+                        <span className="font-serif font-bold text-sm">
+                          {num(h.priorityScore, { digits: 1 })}
+                        </span>
+                        <div className="w-16 bg-gray-200 h-1.5 rounded">
+                          <div
+                            className="bg-gold h-1.5 rounded"
+                            style={{ width: `${Math.min((h.priorityScore ?? 0) * 10, 100)}%` }}
+                          />
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-3 text-sm">
+                      {h.confidence != null ? `${h.confidence}%` : "—"}
+                    </td>
+                    <td className="py-3 text-sm">
+                      {count(h.activeDays)}
+                      {h.persistence != null && (
+                        <span className="text-xs text-gray-400"> ({percent(h.persistence)})</span>
+                      )}
+                    </td>
+                    <td className="py-3 text-xs text-gray-500 whitespace-nowrap">
+                      {num(h.maxFrp, { digits: 1, suffix: " MW" })}
+                    </td>
+                    <td className="py-3 text-xs text-gray-500 whitespace-nowrap">
+                      {h.osmAttributed && h.nearestEntityLabel
+                        ? `${h.nearestEntityLabel} (${num(h.nearestEntityKm, { digits: 2, suffix: " km" })})`
+                        : "none within 10 km"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
       </div>
     </div>
   );

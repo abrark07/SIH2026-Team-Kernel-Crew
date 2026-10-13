@@ -1,60 +1,93 @@
-﻿import { useParams, Link } from "react-router-dom";
-import { useState, useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useParams } from "react-router-dom";
 import Map, { Marker } from "react-map-gl/maplibre";
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
-  AreaChart, Area, XAxis, YAxis, Tooltip,
-  ReferenceArea, ReferenceLine, ResponsiveContainer,
+  Area, AreaChart, ReferenceLine,
+  ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
-import { hotspots as mockHotspots } from "../data/hotspots";
-import { classStyle } from "../data/classificationStyle";
-import { behaviorStyle } from "../data/behaviorStyle";
-import { fetchEventDetail } from "../api/hotspots";
-import { generateDetectionHistory, aggregateByYear, computeStats } from "../data/mockDetectionHistory";
 
-function findMonsoonBands(series) {
-  const bands = [];
-  let start = null;
-  series.forEach((d, i) => {
-    if (d.isMonsoonGap && start === null) start = i;
-    if (!d.isMonsoonGap && start !== null) {
-      bands.push({ x1: series[start].label, x2: series[i - 1].label });
-      start = null;
-    }
-  });
-  if (start !== null) bands.push({ x1: series[start].label, x2: series[series.length - 1].label });
-  return bands;
+import { behaviorStyleOf } from "../data/behaviorStyle";
+import { classStyleOf } from "../data/classificationStyle";
+import { demoHotspots } from "../data/demoHotspots";
+import { count, coords, km, num, percent, DASH } from "../data/format";
+import { generateDetectionHistory } from "../data/mockDetectionHistory";
+import { fetchEventDetail } from "../api/hotspots";
+
+const COMPONENT_LABELS = {
+  classification: "Source type",
+  persistence: "Persistence",
+  thermal: "Thermal intensity",
+  anomaly: "Behavioural deviation",
+  proximity: "Infrastructure proximity",
+};
+
+function Stat({ label, value, hint }) {
+  return (
+    <div>
+      <div className="font-serif text-2xl text-teal font-bold leading-none">{value}</div>
+      <div className="text-[11px] text-gray-500 mt-1 uppercase tracking-wide">{label}</div>
+      {hint && <div className="text-[10px] text-gray-400 mt-0.5">{hint}</div>}
+    </div>
+  );
 }
 
-// Live backend data has no firstDetected in "Mon YYYY" format (the mock
-// chart generator needs that shape). This gives live-data facilities a
-// reasonable placeholder starting point (1 year back) purely so the mock
-// chart generator has something to build a timeline from - it does NOT
-// represent a real detection date.
-function normalizeLiveEvent(live) {
-  let firstDetectedLabel;
-  if (live.firstDetected) {
-    const d = new Date(live.firstDetected);
-    firstDetectedLabel = d.toLocaleString("en-US", { month: "short" }) + " " + d.getFullYear();
-  } else {
-    const oneYearAgo = new Date();
-    oneYearAgo.setFullYear(oneYearAgo.getFullYear() - 1);
-    firstDetectedLabel = oneYearAgo.toLocaleString("en-US", { month: "short" }) + " " + oneYearAgo.getFullYear();
-  }
+function EvidenceList({ title, items, accent }) {
+  if (!items || items.length === 0) return null;
+  return (
+    <div>
+      <h3 className="font-serif text-sm font-bold text-charcoal mb-2">{title}</h3>
+      <ul className="space-y-1.5">
+        {items.map((line, i) => (
+          <li key={i} className="flex gap-2 text-xs text-charcoal/80 leading-relaxed">
+            <span style={{ color: accent }} className="shrink-0">&bull;</span>
+            <span>{line}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
-  return {
-    ...live,
-    firstDetected: firstDetectedLabel,
-    population: live.population ?? null,
-    priorityScore: live.priorityScore ?? null,
-  };
+function PriorityBreakdown({ components, score }) {
+  if (!components) return null;
+  const entries = Object.entries(components);
+  return (
+    <div>
+      <h3 className="font-serif text-sm font-bold text-charcoal mb-2">
+        Why it ranks {num(score, { digits: 1 })}
+      </h3>
+      <div className="space-y-1.5">
+        {entries.map(([key, value]) => (
+          <div key={key} className="flex items-center gap-2">
+            <span className="text-[11px] text-gray-500 w-40 shrink-0">
+              {COMPONENT_LABELS[key] ?? key}
+            </span>
+            <div className="flex-1 bg-gray-200 h-1.5 rounded">
+              <div
+                className="bg-teal h-1.5 rounded"
+                style={{ width: `${Math.min(Math.max(value, 0), 1) * 100}%` }}
+              />
+            </div>
+            <span className="text-[11px] font-mono text-charcoal/60 w-10 text-right">
+              {value.toFixed(2)}
+            </span>
+          </div>
+        ))}
+      </div>
+      <p className="text-[10px] text-gray-400 mt-2 leading-relaxed">
+        Components are normalised 0&ndash;1 and weighted into the 0&ndash;10 score.
+        Population weighting is pending a gridded population raster.
+      </p>
+    </div>
+  );
 }
 
 export default function FacilityDetail() {
   const { id } = useParams();
-  const [granularity, setGranularity] = useState("Monthly");
-  const [hotspot, setHotspot] = useState(undefined); // undefined = loading, null = not found
-  const [isLive, setIsLive] = useState(false);
+  const [hotspot, setHotspot] = useState(null);
+  const [isDemo, setIsDemo] = useState(false);
+  const [loading, setLoading] = useState(true);
   const mapTilerKey = import.meta.env.VITE_MAPTILER_KEY;
 
   useEffect(() => {
@@ -65,266 +98,273 @@ export default function FacilityDetail() {
       if (cancelled) return;
 
       if (live) {
-        setHotspot(normalizeLiveEvent(live));
-        setIsLive(true);
-        return;
+        setHotspot(live);
+        setIsDemo(false);
+      } else {
+        const demo = demoHotspots.find((h) => h.id === id) ?? null;
+        setHotspot(demo);
+        setIsDemo(Boolean(demo));
       }
-
-      const mock = mockHotspots.find((h) => h.id === id) || null;
-      setHotspot(mock);
-      setIsLive(false);
+      setLoading(false);
     }
 
     load();
     return () => { cancelled = true; };
   }, [id]);
 
-  const monthlySeries = useMemo(() => (hotspot ? generateDetectionHistory(hotspot) : []), [hotspot]);
-  const yearlySeries = useMemo(() => aggregateByYear(monthlySeries), [monthlySeries]);
-  const stats = useMemo(() => (hotspot ? computeStats(monthlySeries, hotspot) : null), [monthlySeries, hotspot]);
-  const monsoonBands = useMemo(() => findMonsoonBands(monthlySeries), [monthlySeries]);
+  // The synthetic multi-year trend is illustrative only; it is never
+  // drawn for a live event, because we do not have that history.
+  const chartData = useMemo(() => {
+    if (!isDemo || !hotspot?.firstDetected) return null;
+    try {
+      return generateDetectionHistory(hotspot);
+    } catch {
+      return null;
+    }
+  }, [isDemo, hotspot]);
 
-  const yearTicks = useMemo(
-    () => monthlySeries.filter((d) => d.month === 0).map((d) => d.label),
-    [monthlySeries]
-  );
-
-  if (hotspot === undefined) {
+  if (loading) {
     return (
-      <div className="h-screen flex items-center justify-center font-serif text-teal">
-        Loading facility...
+      <div className="min-h-screen bg-ivory p-8">
+        <p className="text-sm text-charcoal/50">Loading event&hellip;</p>
       </div>
     );
   }
 
-  if (hotspot === null) {
+  if (!hotspot) {
     return (
-      <div className="h-screen flex items-center justify-center font-serif text-teal">
-        Facility not found. <Link to="/" className="underline ml-2">Back to map</Link>
+      <div className="min-h-screen bg-ivory p-8">
+        <Link to="/" className="text-gold underline text-sm">&larr; Back to map</Link>
+        <h1 className="font-serif text-2xl text-teal font-bold mt-4">Event not found</h1>
+        <p className="text-sm text-charcoal/70 mt-2">
+          No event with id <code className="bg-charcoal/10 px-1 rounded">{id}</code> exists
+          in the current analysis run. It may belong to an earlier run.
+        </p>
       </div>
     );
   }
 
-  const chartData = granularity === "Yearly" ? yearlySeries : monthlySeries;
-  const color = classStyle[hotspot.classification] ? classStyle[hotspot.classification].color : "#0E4749";
-  const hasBehavior = hotspot.behaviorStatus !== undefined;
-  const behaviorColor = hasBehavior ? behaviorStyle[hotspot.behaviorStatus].color : "#8B8578";
+  const cls = classStyleOf(hotspot.classification);
+  const behavior = behaviorStyleOf(hotspot.behaviorStatus);
 
   return (
-    <div className="min-h-screen bg-ivory p-8 font-sans">
-      <div className="flex justify-between items-start mb-8">
-        <div>
-          <Link to="/" className="text-xs text-gold underline">&larr; Back to map</Link>
-          <h1 className="font-serif text-4xl text-teal font-bold mt-2">{hotspot.name}</h1>
-          <p className="text-sm text-charcoal/70 italic mt-1">
-            Facility profile &middot; Hotspot {hotspot.id} &middot; Classified: {hotspot.classification}
-            {isLive && <span className="text-gold not-italic"> &middot; Live data</span>}
-          </p>
-        </div>
-        <button
-          onClick={() => window.print()}
-          className="border border-gold text-gold rounded-lg px-4 py-2 text-sm font-serif hover:bg-gold/10 transition-colors self-start"
-        >
-          Export Report &darr;
-        </button>
+    <div className="min-h-screen bg-ivory p-8">
+      <div className="flex justify-between items-start">
+        <Link to="/" className="text-gold underline text-sm">&larr; Back to map</Link>
+        <Link to="/list" className="text-gold underline text-sm">Priority rankings</Link>
       </div>
 
-      <div className="flex gap-6 items-center mb-10">
-        <div className="relative w-[280px] h-[180px] rounded-lg overflow-hidden border border-charcoal/20 flex-shrink-0">
-          <Map
-            initialViewState={{ longitude: hotspot.lng, latitude: hotspot.lat, zoom: 10, pitch: 0, bearing: 0 }}
-            style={{ width: "100%", height: "100%" }}
-            mapStyle={"https://api.maptiler.com/maps/hybrid/style.json?key=" + mapTilerKey}
-            interactive={false}
-            attributionControl={false}
-          >
-            <Marker longitude={hotspot.lng} latitude={hotspot.lat}>
-              <div
-                style={{
-                  width: 16, height: 16, borderRadius: "50% 50% 50% 0", transform: "rotate(-45deg)",
-                  background: color, border: "2px solid white", boxShadow: "0 2px 4px rgba(0,0,0,0.5)",
-                }}
-              />
-            </Marker>
-          </Map>
-          <div
-            className="absolute rounded-full border-2 border-gold/60 pointer-events-none"
-            style={{ top: "50%", left: "50%", width: 90, height: 90, transform: "translate(-50%, -50%)", background: "rgba(184,146,58,0.15)" }}
-          />
-          <span className="absolute bottom-1 right-2 text-[10px] text-white bg-charcoal/60 px-1 rounded">
-            2km radius
-          </span>
-        </div>
-
-        <div className="flex gap-10">
-          <StatBlock value={hotspot.priorityScore ?? "N/A"} label="Priority Score" accent />
-          <Divider />
-          <StatBlock value={hotspot.population != null ? hotspot.population.toLocaleString() : "N/A"} label="Population within 2km" />
-          <Divider />
-          {hasBehavior ? (
-            <>
-              <div>
-                <div className="font-serif text-2xl font-bold" style={{ color: behaviorColor }}>
-                  {hotspot.behaviorStatus}
-                </div>
-                <div className="text-xs text-charcoal/60">Behaviour Status</div>
-              </div>
-              <Divider />
-              <StatBlock value={hotspot.deviationScore + "%"} label="Deviation from Baseline" accent />
-            </>
-          ) : (
-            <StatBlock value="N/A" label="Behaviour Status" />
-          )}
-        </div>
-      </div>
-
-      {hasBehavior && (
-        <div className="mb-8 bg-white/50 border border-charcoal/10 rounded-lg p-4">
-          <div className="font-serif font-bold text-sm mb-2" style={{ color: behaviorColor }}>
-            Behaviour Evidence
-          </div>
-          <ul className="text-xs text-charcoal/70 space-y-1">
-            {hotspot.behaviorEvidence.map((e, i) => (
-              <li key={i}>&bull; {e}</li>
-            ))}
-          </ul>
-          <div className="text-[11px] text-charcoal/50 mt-3 grid grid-cols-3 gap-4">
-            <div>Baseline FRP: <span className="font-semibold">{hotspot.baselineFRP} MW</span> &rarr; Current: <span className="font-semibold">{hotspot.frp} MW</span></div>
-            <div>Baseline Duration: <span className="font-semibold">{hotspot.baselineDurationDays}d</span> &rarr; Current: <span className="font-semibold">{hotspot.currentDurationDays}d</span></div>
-            <div>Baseline Frequency: <span className="font-semibold">{hotspot.baselineFrequency}/mo</span> &rarr; Current: <span className="font-semibold">{hotspot.currentFrequency}/mo</span></div>
-          </div>
-        </div>
+      {isDemo && (
+        <p className="inline-block text-xs bg-gold/15 border border-gold/30 text-charcoal rounded px-2 py-1 mt-4">
+          Demonstration data &mdash; not satellite observations.
+        </p>
       )}
 
-      <div className="relative">
-        <ResponsiveContainer width="100%" height={340}>
-          <AreaChart data={chartData} margin={{ top: 60, right: 20, left: 10, bottom: 0 }}>
-            <defs>
-              <linearGradient id="fillColor" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={color} stopOpacity={0.95} />
-                <stop offset="100%" stopColor={color} stopOpacity={0.45} />
-              </linearGradient>
-              <pattern id="hatch" patternUnits="userSpaceOnUse" width="6" height="6" patternTransform="rotate(45)">
-                <line x1="0" y1="0" x2="0" y2="6" stroke="#2A2724" strokeOpacity="0.18" strokeWidth="2" />
-              </pattern>
-              <filter id="areaShadow" x="-20%" y="-20%" width="140%" height="160%">
-                <feDropShadow dx="0" dy="6" stdDeviation="6" floodColor="#2A2724" floodOpacity="0.25" />
-              </filter>
-            </defs>
+      <h1 className="font-serif text-4xl text-teal font-bold mt-2 leading-tight">
+        {hotspot.name}
+      </h1>
+      <p className="text-xs text-charcoal/50 font-mono mt-1">
+        {hotspot.id} &middot; {coords(hotspot.lat, hotspot.lng)}
+        {hotspot.region && ` · ${hotspot.region}`}
+      </p>
 
-            <XAxis
-              dataKey="label"
-              ticks={granularity === "Monthly" ? yearTicks : undefined}
-              tickFormatter={(v) => v.split(" ")[1] || v}
-              tick={{ fontSize: 12, fontStyle: "italic", fill: "#2A2724" }}
-              axisLine={{ stroke: "#2A2724", strokeOpacity: 0.3 }}
-              tickLine={false}
-            />
-            <YAxis
-              tick={{ fontSize: 11, fill: "#2A2724" }}
-              axisLine={false}
-              tickLine={false}
-              width={40}
-              label={{ value: "Monthly detections", angle: -90, position: "insideLeft", fontSize: 11, fill: "#2A2724" }}
-            />
-            <Tooltip contentStyle={{ fontSize: 12, fontFamily: "serif", borderRadius: 8 }} formatter={(v) => [v, "Detections"]} />
-
-            {granularity === "Monthly" &&
-              monsoonBands.map((b, i) => (
-                <ReferenceArea key={i} x1={b.x1} x2={b.x2} fill="url(#hatch)" ifOverflow="visible" />
-              ))}
-
-            {granularity === "Monthly" && (
-              <ReferenceLine
-                x={monthlySeries.find((d) => d.year === 2022 && d.month === 0)?.label}
-                stroke="#B8923A"
-                strokeDasharray="4 2"
-                strokeWidth={1.5}
-              />
-            )}
-
-            <Area
-              type="natural"
-              dataKey="count"
-              stroke={color}
-              strokeWidth={2.5}
-              fill="url(#fillColor)"
-              dot={{ r: 3, fill: "#B8923A", strokeWidth: 0 }}
-              filter="url(#areaShadow)"
-            />
-          </AreaChart>
-        </ResponsiveContainer>
-
-        {granularity === "Monthly" && (
-          <>
-            <div className="absolute top-0 left-12 max-w-[210px]">
-              <div className="font-serif font-bold text-[17px] text-charcoal leading-tight mb-1 tracking-tight">
-                Historical baseline
-              </div>
-              <div className="font-serif italic text-[13px] text-charcoal/65 leading-snug">
-                {hasBehavior
-                  ? `Typical activity: ${hotspot.baselineFRP} MW FRP, ${hotspot.baselineFrequency} detections/month`
-                  : "Long-term detection pattern established from FIRMS archive"}
-              </div>
-            </div>
-
-            <div className="absolute top-0 max-w-[230px]" style={{ left: "38%" }}>
-              <div className="font-serif font-bold text-[17px] text-charcoal leading-tight mb-1 tracking-tight">
-                {stats.trendPct !== null ? "Activity shift" : "Ongoing monitoring"}
-              </div>
-              <div className="font-serif italic text-[13px] text-charcoal/65 leading-snug">
-                {stats.trendPct !== null
-                  ? `${stats.trendPct}% change in detection frequency between 2021-2022`
-                  : "Detection frequency tracked continuously for this location"}
-              </div>
-            </div>
-
-            <div className="absolute top-0 right-4 max-w-[230px] text-right">
-              <div className="font-serif font-bold text-[17px] leading-tight mb-1 tracking-tight" style={{ color: hasBehavior ? behaviorColor : "#2A2724" }}>
-                {hasBehavior ? `Current: ${hotspot.behaviorStatus}` : "Steady-state operation"}
-              </div>
-              <div className="font-serif italic text-[13px] text-charcoal/65 leading-snug">
-                {hasBehavior
-                  ? hotspot.behaviorEvidence[0]
-                  : "Day/night consistency high, seasonal variance low - stable pattern"}
-              </div>
-            </div>
-          </>
+      <div className="flex gap-2 flex-wrap mt-3">
+        <span
+          className="text-xs text-white px-2.5 py-1 rounded"
+          style={{ background: cls.color }}
+          title={cls.description}
+        >
+          {cls.label}
+        </span>
+        <span
+          className="text-xs text-white px-2.5 py-1 rounded"
+          style={{ background: behavior.color }}
+          title={behavior.description}
+        >
+          Behaviour: {behavior.label}
+        </span>
+        {hotspot.riskLevel && (
+          <span className="text-xs border border-charcoal/30 text-charcoal px-2.5 py-1 rounded capitalize">
+            {hotspot.riskLevel} risk
+          </span>
+        )}
+        {hotspot.behaviorType && (
+          <span className="text-xs border border-charcoal/30 text-charcoal px-2.5 py-1 rounded">
+            {hotspot.behaviorType} signature
+          </span>
         )}
       </div>
 
-      <div className="text-xs text-charcoal/70 mt-2">
-        {stats.trendPct !== null && <>Trend: {stats.trendPct >= 0 ? "+" : ""}{stats.trendPct}% (2021-22) &middot; </>}
-        Avg monthly detections: {stats.avgMonthly} &middot; Longest observation gap: {stats.longestGapDays} days (monsoon) &middot; Classification confidence: {hotspot.confidence}%
-      </div>
-      <p className="text-[10px] text-charcoal/50 mt-1 uppercase tracking-wide">
-        Shaded periods indicate reduced satellite visibility due to monsoon cloud cover &mdash; persistence calculated against observed days only, not calendar days, to avoid undercounting.
-      </p>
+      {hotspot.baseClassification &&
+        hotspot.baseClassification !== hotspot.classification && (
+          <p className="text-[11px] text-charcoal/60 mt-3 border-l-2 border-gold pl-3 py-1">
+            The frozen V11 rule classified this as{" "}
+            <span className="font-semibold">{hotspot.baseClassification}</span>; the
+            three-class refinement reclassified it as{" "}
+            <span className="font-semibold">{hotspot.classification}</span>.
+          </p>
+        )}
 
-      <div className="flex justify-center gap-4 mt-4 text-sm font-serif">
-        {["Daily", "Monthly", "Yearly"].map((g) => (
-          <button
-            key={g}
-            onClick={() => setGranularity(g)}
-            className={granularity === g ? "text-gold underline underline-offset-4" : "text-charcoal/50 hover:text-charcoal"}
-          >
-            {g}
-          </button>
-        ))}
+      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-6 mt-8 pb-8 border-b border-charcoal/10">
+        <Stat label="Priority" value={num(hotspot.priorityScore, { digits: 1 })} hint="0–10" />
+        <Stat
+          label="Confidence"
+          value={hotspot.confidence != null ? `${hotspot.confidence}%` : DASH}
+        />
+        <Stat
+          label="Deviation"
+          value={hotspot.anomalyScore != null ? Math.round(hotspot.anomalyScore) : DASH}
+          hint={hotspot.anomalyMethod ?? undefined}
+        />
+        <Stat label="Active nights" value={count(hotspot.activeDays)} hint={
+          hotspot.durationDays != null ? `of ${hotspot.durationDays} observed` : undefined
+        } />
+        <Stat label="Peak FRP" value={num(hotspot.maxFrp, { digits: 1 })} hint="MW" />
+        <Stat label="Peak brightness" value={num(hotspot.brightness)} hint="Kelvin" />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mt-8">
+        <div className="space-y-8">
+          <EvidenceList
+            title="Why it is classified this way"
+            items={hotspot.evidence}
+            accent={cls.color}
+          />
+          <EvidenceList
+            title="Behavioural assessment"
+            items={hotspot.anomalyEvidence}
+            accent={behavior.color}
+          />
+        </div>
+
+        <div className="space-y-8">
+          <PriorityBreakdown
+            components={hotspot.priorityComponents}
+            score={hotspot.priorityScore}
+          />
+
+          <div>
+            <h3 className="font-serif text-sm font-bold text-charcoal mb-2">
+              Observation record
+            </h3>
+            <dl className="text-xs space-y-1.5">
+              {[
+                ["First detected", hotspot.firstDetected ?? DASH],
+                ["Last detected", hotspot.lastDetected ?? DASH],
+                ["Detections", count(hotspot.detectionCount)],
+                ["Persistence", percent(hotspot.persistence)],
+                ["Mean FRP", num(hotspot.meanFrp, { digits: 1, suffix: " MW" })],
+                ["FRP volatility (CV)", num(hotspot.frpCv, { digits: 2 })],
+                ["Footprint", km(hotspot.diameterKm)],
+                ["Centroid drift", km(hotspot.driftKm)],
+                ["Spread rate", hotspot.spreadRate != null
+                  ? `${hotspot.spreadRate.toFixed(2)} km/day` : DASH],
+                ["Co-located events", count(hotspot.burstNeighbors)],
+                ["Population nearby", hotspot.population != null
+                  ? count(hotspot.population) : `${DASH} (no raster yet)`],
+              ].map(([label, value]) => (
+                <div key={label} className="flex justify-between gap-4 border-b border-charcoal/5 pb-1">
+                  <dt className="text-gray-500">{label}</dt>
+                  <dd className="text-charcoal font-mono text-right">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+
+          <div>
+            <h3 className="font-serif text-sm font-bold text-charcoal mb-2">
+              Industrial context
+            </h3>
+            {hotspot.osmAttributed ? (
+              <p className="text-xs text-charcoal/80">
+                Nearest mapped infrastructure:{" "}
+                <span className="font-semibold">{hotspot.nearestEntityLabel}</span> at{" "}
+                {km(hotspot.nearestEntityKm)}.
+              </p>
+            ) : (
+              <p className="text-xs text-charcoal/80">
+                No mapped industrial infrastructure within 10 km. This may be an
+                unregistered facility or a non-industrial source.
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="space-y-4">
+          <h3 className="font-serif text-sm font-bold text-charcoal">Location</h3>
+          {mapTilerKey && hotspot.lat != null ? (
+            <div className="h-64 rounded overflow-hidden border border-charcoal/10">
+              <Map
+                initialViewState={{
+                  longitude: hotspot.lng, latitude: hotspot.lat, zoom: 11, pitch: 45,
+                }}
+                style={{ width: "100%", height: "100%" }}
+                mapStyle={`https://api.maptiler.com/maps/hybrid/style.json?key=${mapTilerKey}`}
+              >
+                <Marker longitude={hotspot.lng} latitude={hotspot.lat}>
+                  <div
+                    style={{
+                      width: 18, height: 18, borderRadius: "50%",
+                      background: cls.color, border: "3px solid #B8923A",
+                      boxShadow: "0 2px 6px rgba(0,0,0,0.5)",
+                    }}
+                  />
+                </Marker>
+              </Map>
+            </div>
+          ) : (
+            <p className="text-xs text-charcoal/60">
+              Map unavailable &mdash; set <code>VITE_MAPTILER_KEY</code>.
+            </p>
+          )}
+
+          {chartData ? (
+            <div>
+              <h3 className="font-serif text-sm font-bold text-charcoal mb-1">
+                Detection history
+              </h3>
+              <p className="text-[10px] text-gray-400 mb-2">
+                Illustrative trend for demonstration data only.
+              </p>
+              <ResponsiveContainer width="100%" height={180}>
+                <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#0E4749" stopOpacity={0.5} />
+                      <stop offset="100%" stopColor="#0E4749" stopOpacity={0.05} />
+                    </linearGradient>
+                  </defs>
+                  <XAxis dataKey="label" tick={{ fontSize: 9 }} tickLine={false} />
+                  <YAxis tick={{ fontSize: 9 }} tickLine={false} axisLine={false} />
+                  <Tooltip />
+                  <ReferenceLine y={0} stroke="#2A2724" strokeOpacity={0.2} />
+                  <Area
+                    type="monotone"
+                    dataKey="count"
+                    stroke="#0E4749"
+                    fill="url(#fill)"
+                    strokeWidth={2}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <div>
+              <h3 className="font-serif text-sm font-bold text-charcoal mb-1">
+                Detection history
+              </h3>
+              <p className="text-xs text-charcoal/60 leading-relaxed">
+                This event was observed over{" "}
+                <span className="font-semibold">
+                  {count(hotspot.durationDays)} days
+                </span>{" "}
+                within the current analysis window. Multi-year history requires the
+                FIRMS science-quality archive rather than the near-real-time feed.
+              </p>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
-}
-
-function StatBlock({ value, label, accent }) {
-  return (
-    <div>
-      <div className={"font-serif text-2xl font-bold " + (accent ? "text-gold" : "text-charcoal")}>{value}</div>
-      <div className="text-xs text-charcoal/60">{label}</div>
-    </div>
-  );
-}
-
-function Divider() {
-  return <div className="w-px bg-charcoal/15 self-stretch" />;
 }

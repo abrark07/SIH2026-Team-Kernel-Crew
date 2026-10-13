@@ -2,7 +2,12 @@ import numpy as np
 import pandas as pd
 from pathlib import Path
 from sklearn.neighbors import BallTree
-from .config import EARTH_RADIUS_KM, OSM_ENTITIES
+from .config import (
+    BURST_RADIUS_KM,
+    BURST_WINDOW_DAYS,
+    EARTH_RADIUS_KM,
+    OSM_ENTITIES,
+)
 
 def load_and_normalize_osm(osm_path_or_df):
     """
@@ -89,3 +94,49 @@ def enrich_with_context(events_df, osm_df):
         enriched[dist_col] = dist[:, 0] * EARTH_RADIUS_KM
         
     return enriched
+
+
+def add_burst_context(events_df, radius_km=BURST_RADIUS_KM, window_days=BURST_WINDOW_DAYS):
+    """
+    Count co-located, contemporaneous sibling events.
+
+    Event formation deliberately uses a tight 0.375 km link radius, which
+    means a fire front moving faster than that is shattered into many
+    short-lived sibling events instead of one tracked front.  Counting
+    those siblings recovers the signal that was lost:
+
+        a burn front  -> many siblings within a few km and a few days
+        a factory     -> stands alone, or recurs at the same spot
+
+    Adds ``burst_neighbor_count``: the number of *other* events whose
+    centroid lies within ``radius_km`` and whose active window overlaps
+    this event's window (+/- ``window_days``).
+    """
+    df = events_df.copy()
+    if len(df) == 0:
+        df["burst_neighbor_count"] = []
+        return df
+    if len(df) == 1:
+        df["burst_neighbor_count"] = 0
+        return df
+
+    coords = np.radians(df[["centroid_lat", "centroid_lon"]].values)
+    tree = BallTree(coords, metric="haversine")
+    neighbourhoods = tree.query_radius(coords, r=radius_km / EARTH_RADIUS_KM)
+
+    start = pd.to_datetime(df["start_date"]).values.astype("datetime64[D]").astype("int64")
+    end = pd.to_datetime(df["end_date"]).values.astype("datetime64[D]").astype("int64")
+
+    counts = []
+    for i, neighbours in enumerate(neighbourhoods):
+        neighbours = neighbours[neighbours != i]
+        if len(neighbours) == 0:
+            counts.append(0)
+            continue
+        overlaps = (start[neighbours] - window_days <= end[i]) & (
+            end[neighbours] + window_days >= start[i]
+        )
+        counts.append(int(overlaps.sum()))
+
+    df["burst_neighbor_count"] = counts
+    return df

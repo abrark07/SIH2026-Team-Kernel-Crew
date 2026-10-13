@@ -34,16 +34,32 @@ async def lifespan(app: FastAPI):
     )
     if not settings.FIRMS_MAP_KEY:
         logger.warning(
-            "FIRMS_MAP_KEY is not set — FIRMS data fetching will be unavailable."
+            "FIRMS_MAP_KEY is not set - /analysis/run will return 503 until "
+            "it is configured in backend/.env."
         )
-    
-    # Check for OSM data
-    import os
+
     from pathlib import Path
+
     osm_file = Path(__file__).parent.parent / "data" / "osm_points.csv"
     if not osm_file.exists():
-        logger.warning("OSM contextual dataset not found at %s; predictions will run without OSM evidence.", osm_file)
-        
+        logger.warning(
+            "OSM contextual dataset not found at %s; predictions will run "
+            "without OSM evidence and transient events will fall through "
+            "to Uncertain.",
+            osm_file,
+        )
+
+    artifacts = Path(__file__).parent / "ML" / "artifacts"
+    missing = [
+        name for name in ("scaler.joblib", "kmeans.joblib")
+        if not (artifacts / name).exists()
+    ]
+    if missing:
+        logger.error(
+            "Frozen ML artifacts missing (%s); the pipeline cannot run.",
+            ", ".join(missing),
+        )
+
     yield
     logger.info("Shutting down.")
 
@@ -56,9 +72,12 @@ app = FastAPI(
     title=settings.APP_TITLE,
     version=settings.APP_VERSION,
     description=(
-        "Backend API for AI-based detection and classification of "
-        "industrial fires and persistent thermal sources using NASA FIRMS, "
-        "OSM, and satellite data.  (SIH 2026 — Team Kernel Crew)"
+        "GeoSentinel - AI-based detection and classification of industrial "
+        "fires and persistent thermal sources from NASA FIRMS, OpenStreetMap "
+        "and satellite data.\n\n"
+        "Workflow: POST /analysis/run -> poll GET /analysis/runs/{run_id} -> "
+        "read GET /events.\n\n"
+        "SIH 2026, PS 26162 - Team Kernel Crew."
     ),
     lifespan=lifespan,
 )

@@ -1,25 +1,28 @@
 """
 Data-access abstraction for analysis runs.
 
-Uses an in-memory dict for the POC so the backend can track runs
-without a database.  Replace with a real DB when available.
+POC implementation: a thread-safe in-memory dictionary, so the backend
+can track runs without a database.  Replace with PostgreSQL when the
+database layer lands.
 """
 
-from datetime import datetime
+import threading
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 
-class AnalysisRepository:
-    """
-    Stores analysis run metadata.
+def _now() -> str:
+    """Timezone-aware UTC timestamp (datetime.utcnow() is deprecated)."""
+    return datetime.now(timezone.utc).isoformat()
 
-    POC implementation: in-memory dictionary.
-    Production: replace with PostgreSQL / equivalent.
-    """
+
+class AnalysisRepository:
+    """Stores analysis run metadata."""
 
     def __init__(self) -> None:
         self._runs: Dict[str, Dict[str, Any]] = {}
         self._counter: int = 0
+        self._lock = threading.Lock()
 
     async def create_run(
         self,
@@ -28,30 +31,40 @@ class AnalysisRepository:
         end_date: str,
     ) -> Dict[str, Any]:
         """Create a new analysis run record and return its metadata."""
-        self._counter += 1
-        run_id = f"RUN-{self._counter:04d}"
-        record = {
-            "run_id": run_id,
-            "bbox": bbox,
-            "start_date": start_date,
-            "end_date": end_date,
-            "status": "started",
-            "created_at": datetime.utcnow().isoformat(),
-            "completed_at": None,
-            "result": None,
-        }
-        self._runs[run_id] = record
-        return record
+        with self._lock:
+            self._counter += 1
+            run_id = f"RUN-{self._counter:04d}"
+            record = {
+                "run_id": run_id,
+                "bbox": bbox,
+                "start_date": start_date,
+                "end_date": end_date,
+                "status": "queued",
+                "message": "Analysis queued.",
+                "created_at": _now(),
+                "started_at": None,
+                "completed_at": None,
+                "detection_count": None,
+                "event_count": None,
+                "error": None,
+            }
+            self._runs[run_id] = record
+            return dict(record)
 
     async def get_run(self, run_id: str) -> Optional[Dict[str, Any]]:
-        """Return run metadata or None."""
-        return self._runs.get(run_id)
+        """Return run metadata, or None."""
+        with self._lock:
+            run = self._runs.get(run_id)
+            return dict(run) if run else None
 
     async def update_run(self, run_id: str, updates: Dict[str, Any]) -> None:
         """Merge *updates* into an existing run record."""
-        if run_id in self._runs:
-            self._runs[run_id].update(updates)
+        with self._lock:
+            if run_id in self._runs:
+                self._runs[run_id].update(updates)
 
-    async def list_runs(self) -> List[Dict[str, Any]]:
-        """Return all runs (most recent first)."""
-        return list(reversed(self._runs.values()))
+    async def list_runs(self, limit: int = 20) -> List[Dict[str, Any]]:
+        """Return runs, most recent first."""
+        with self._lock:
+            runs = [dict(r) for r in self._runs.values()]
+        return list(reversed(runs))[:limit]
