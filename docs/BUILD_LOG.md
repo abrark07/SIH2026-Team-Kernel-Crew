@@ -150,6 +150,66 @@ change that introduced it. That is the correct behaviour for a scanner, and it
 is also why `test_scan_covers_something` matters — had the exclusion been
 written too broadly, that test would have caught the over-correction.
 
+### Finding 0.4 — the committed lockfile was missing Chart.js, and CI hid it
+
+Surfaced incidentally: running the frontend suite in a clean Linux container
+required `npm install`, which rewrote `package-lock.json` — 35 insertions, 396
+deletions. A lockfile that changes that much on a plain install is not a
+lockfile.
+
+What the diff removed was the **Recharts and redux dependency trees**
+(`d3-shape`, `d3-scale`, `@reduxjs/toolkit`, `redux`, and the `@types/d3-*`
+family). `package.json` has listed neither since the Chart.js migration
+(ADR-012). The committed lockfile had never been regenerated.
+
+The serious part is not the dead packages. It is what was *absent*:
+
+```
+$ npm ci
+npm error `npm ci` can only install packages when your package.json and
+npm error package-lock.json are in sync.
+npm error Missing: chart.js@4.6.2 from lock file
+npm error Missing: react-chartjs-2@5.3.1 from lock file
+npm error Missing: @kurkle/color@0.6.6 from lock file
+npm error exit=1
+```
+
+**Any clean, reproducible install of the frontend failed.** A judge or a new
+teammate cloning the repository and running `npm ci` — the standard command for
+exactly that situation — got a hard error, and the library the deck declares
+was the one missing.
+
+CI stayed green throughout because the workflow used `npm install`, which
+reconciles a divergent lockfile silently. The workflow even carried a comment
+acknowledging the debt and naming its exit condition: *"Switch to `npm ci` once
+the lockfile has been regenerated and committed."*
+
+**The win32 concern that caused the deferral did not materialise.** The reason
+`npm ci` had been avoided was fear that regenerating the lockfile on a
+non-Windows machine would drop `lightningcss-win32-x64-msvc`, breaking the
+Windows development setup. Measured:
+
+| | packages | chart.js | recharts | win32 entries |
+|---|---|---|---|---|
+| committed | 544 | absent | present | 12 |
+| regenerated | 509 | present | absent | **12** |
+
+All twelve Windows-only optional packages survive regeneration, because npm
+records optional dependencies for every platform regardless of the host.
+
+**Decision.** Commit the regenerated lockfile and switch CI to `npm ci`. The
+second half is the part that matters: `npm install` is why a broken lockfile
+could sit in the repository behind a green badge. `npm ci` fails loudly.
+
+Verified before committing: `npm ci` succeeds against the regenerated lockfile
+(442 packages, 5 s) and the frontend suite passes 17/17 on that tree.
+
+**Theme.** This is Finding 0.2 again in a different artifact — a committed file
+contradicting a documented claim, invisible because nothing cross-checked the
+two. Section 2.4 described a model version that no longer existed;
+`package-lock.json` described a charting library the project had stopped using.
+Both were caught by asking an artifact to reproduce itself from scratch.
+
 ### Phase 0 gate
 
 ```
@@ -158,6 +218,7 @@ backend   collected  73 → 140   (70 → 137 passed, 3 skipped unchanged)
                                 +1 language-scan coverage assertion
                                 +3 documentation-consistency checks
 frontend  collected  16 → 17    (+1: unmapped wording and DOM assertion)
+          npm ci   FAILED → passes (442 packages); suite 17/17 on that tree
 ```
 
 The three skips remain the PostGIS integration tests, which need

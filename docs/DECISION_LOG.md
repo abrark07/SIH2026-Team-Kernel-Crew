@@ -392,3 +392,40 @@ worth reading. A consistency check preserves both.
 they can no longer be *inconsistently* wrong, and the most likely failure mode —
 updating one figure and forgetting its matrix — is now a build failure.
 
+---
+
+## ADR-016 — Install with `npm ci`, so the lockfile cannot drift silently
+
+**Status** Accepted · supersedes the deferral noted in `.github/workflows/ci.yml`
+
+**Context.** The committed `package-lock.json` was missing `chart.js` and
+`react-chartjs-2` while still carrying the Recharts and redux trees removed in
+ADR-012. `npm ci` — the standard command for a clean, reproducible install —
+failed outright. CI did not notice because its frontend job ran `npm install`,
+which silently reconciles a divergent lockfile and then proceeds.
+
+So the repository simultaneously claimed Chart.js in the deck, in ADR-012 and
+in `package.json`, while shipping a lockfile that did not contain it, behind a
+green CI badge.
+
+`npm ci` had been deliberately avoided out of concern that regenerating the
+lockfile off-Windows would drop `lightningcss-win32-x64-msvc`. Measurement
+showed the concern was unfounded: the regenerated lockfile retains all 12
+win32-only optional packages, because npm records optional dependencies for
+every platform regardless of the host that generated the file.
+
+**Decision.** Regenerate the lockfile (544 → 509 packages) and run `npm ci` in
+CI.
+
+**Rejected.** Keeping `npm install` and simply committing the fixed lockfile.
+That repairs today's damage and preserves the mechanism that caused it: the
+lockfile would be free to drift again, invisibly, behind the same green badge.
+
+**Consequence.** Frontend installs are reproducible, 35 unused transitive
+packages leave the dependency surface, and a lockfile that disagrees with
+`package.json` is now a build failure rather than a silent repair.
+
+**Verified.** `npm ci` succeeds (442 packages, 5 s); frontend suite 17/17 on
+that tree; `npm ci` against the previous lockfile fails with exit 1 and names
+the three missing packages.
+

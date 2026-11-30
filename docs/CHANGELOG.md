@@ -43,6 +43,19 @@ the restored stale matrix.
 that the bounded wording is present and that the rendered DOM contains none of
 the forbidden words.
 
+**Fixed** — `frontend/package-lock.json` was missing `chart.js` and
+`react-chartjs-2` entirely while still carrying the Recharts and redux
+dependency trees, so `npm ci` failed outright: *"Missing: chart.js@4.6.2 from
+lock file"*. Any clean reproducible install of the frontend was broken. CI
+stayed green only because the workflow used `npm install`, which reconciles a
+divergent lockfile silently. Regenerated: 544 → 509 packages, chart.js
+present, Recharts gone, and all 12 Windows-only optional packages preserved —
+the concern that had deferred this fix did not materialise. See ADR-016.
+
+**Changed** — CI frontend job now runs `npm ci` instead of `npm install`, so a
+lockfile that disagrees with `package.json` fails the build rather than being
+quietly repaired. Closes the TODO the workflow itself carried.
+
 **Docs** — `docs/BUILD_LOG.md` opened as the running record of findings and
 decisions for this build.
 

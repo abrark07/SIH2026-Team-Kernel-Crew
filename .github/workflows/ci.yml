@@ -74,12 +74,13 @@ jobs:
         with:
           node-version: "20"
 
-      # `npm install`, not `npm ci`: the committed lockfile predates the
-      # package.json change that moved the Windows-only lightningcss binary
-      # into optionalDependencies. Switch to `npm ci` once the lockfile has
-      # been regenerated and committed.
+      # `npm ci`, not `npm install`, deliberately. `npm install` silently
+      # reconciles a lockfile that disagrees with package.json, which is how
+      # the lockfile came to be missing chart.js entirely while CI stayed
+      # green. `npm ci` fails loudly instead, so the lockfile can no longer
+      # drift away from the declared dependencies unnoticed.
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Lint
         run: npx eslint src
