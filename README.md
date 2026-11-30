@@ -50,16 +50,24 @@ cp .env.example .env                              # add your VITE_MAPTILER_KEY
 npm run dev                                       # -> http://localhost:5173
 ```
 
-Open the dashboard and press **Run live analysis**. Without a completed run the
-UI shows clearly-labelled demonstration data; it never presents fabricated
-numbers as satellite observations.
+Open the dashboard, press **Run analysis**, and run it on the bundled dataset.
 
-### Keys you need
+### No API keys are required
 
-| Key | Where | Free? |
+The repository ships **13,609 real NASA FIRMS VIIRS detections** (India,
+January 2024) — the same data the classifier was validated against. The
+entire system, including alerts and PDF reports, runs offline against it, and
+a demo run reproduces the published accuracy figures exactly.
+
+Keys are optional enhancements:
+
+| Key | Adds | Without it |
 |---|---|---|
-| `FIRMS_MAP_KEY` | [firms.modaps.eosdis.nasa.gov](https://firms.modaps.eosdis.nasa.gov/api/map_key/) | yes |
-| `VITE_MAPTILER_KEY` | [cloud.maptiler.com](https://cloud.maptiler.com/account/keys/) | yes |
+| `VITE_MAPTILER_KEY` | Satellite imagery and terrain | Schematic basemap; all detections, filters and analysis still live |
+| `FIRMS_MAP_KEY` | Live queries for any date range | The bundled dataset is used |
+
+See [`docs/DEMO_WALKTHROUGH.md`](docs/DEMO_WALKTHROUGH.md) for the full run,
+screen by screen.
 
 ## How it works
 
@@ -103,7 +111,13 @@ docs/        Ideation, deck alignment, roadmap, changelog
 | [`docs/IDEATION.md`](docs/IDEATION.md) | What GeoSentinel is and why it is shaped this way — the three-axis model, users, design principles, demo narrative |
 | [`docs/ALIGNMENT.md`](docs/ALIGNMENT.md) | Three-way traceability: problem statement ↔ pitch deck ↔ code. **No claim enters the deck until its row here reads ✅.** |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Dependency-ordered phases P0–P6, with acceptance criteria and the progress flow |
+| [`docs/TECHNICAL_DESIGN.md`](docs/TECHNICAL_DESIGN.md) | Architecture, algorithms, data layer, API, deployment, limitations |
+| [`docs/VALIDATION.md`](docs/VALIDATION.md) | **Empirical validation against NASA FIRMS' own `type` label** — measured accuracy, calibration sweeps, and the hypotheses the data refuted |
+| [`docs/DECISION_LOG.md`](docs/DECISION_LOG.md) | Architecture Decision Records, including decisions reversed by evidence |
+| [`docs/DATA_SOURCES.md`](docs/DATA_SOURCES.md) | Provenance, licensing and attribution for every dataset |
 | [`docs/CHANGELOG.md`](docs/CHANGELOG.md) | What changed, when, and which alignment rows it moved |
+| [`docs/DEMO_WALKTHROUGH.md`](docs/DEMO_WALKTHROUGH.md) | The running prototype, screen by screen, captured from a real browser session |
+| [`docs/pdf/`](docs/pdf) | The above, rendered as print-quality PDFs |
 
 ## Tests
 
@@ -114,20 +128,45 @@ cd frontend && npm test                       # UI rendering against live-shaped
 
 Both suites run in CI on every push — see `.github/workflows/ci.yml`.
 
+## Measured performance
+
+Validated against NASA FIRMS' own `type` field over 13,609 real VIIRS
+detections (India, January 2024). Full method and caveats in
+[`docs/VALIDATION.md`](docs/VALIDATION.md).
+
+| Metric | Inherited rule | Current | Δ |
+|---|---|---|---|
+| Industrial precision | 48.57% | **72.73%** | +24.2 pts |
+| Industrial recall | 11.38% | **19.12%** | +7.7 pts |
+| F1 | 18.44% | **30.28%** | +11.8 pts |
+| False positives | 126 | **67** | −47% |
+
+Throughput: 13,609 detections → 4,893 classified events in **13.6 s**.
+`POST /analysis/run` accepts in **37 ms**; `/health` answers in **1 ms**
+during pipeline execution.
+
 ## Current limitations
 
 We would rather state these than have them found for us.
 
-- **In-memory storage.** Analysis runs and events do not survive a backend
-  restart. PostGIS is the intended replacement and is isolated to
-  `backend/app/repositories/`.
-- **No population-at-risk weighting.** It needs a gridded population raster
-  (WorldPop / GHS-POP). Until then `population_nearby` is `null`, not estimated.
-- **Thin OSM coverage.** ~2,000 industrial points for all of India limits
-  facility attribution for transient events.
-- **Near-real-time feed.** The default FIRMS source has a short retention
-  window; multi-month persistence baselines need the science-quality archive.
-- **No alerting channel yet.** WhatsApp/SMS dispatch is designed but not built.
+- **Recall is intentionally low (19.1%).** Conservative by design for an
+  alerting product; everything not confidently industrial routes to
+  `Uncertain` rather than being guessed.
+- **Sub-pixel flare detection does not work on the 375 m I-band product.**
+  We tested the TI4−TI5 contrast hypothesis and it was refuted — vegetation
+  fires show *higher* contrast. Retained as a diagnostic only. Real
+  sub-pixel retrieval needs the 750 m M-band VNF product.
+- **Subtype accuracy is unmeasured.** No labelled subtype ground truth exists
+  for India; every subtype ships an explicit confidence.
+- **Thin OSM coverage.** 1,981 industrial points for all of India bounds
+  facility attribution. The single highest-leverage data improvement.
+- **Single-month validation.** January captures rabi stubble burning but not
+  the summer forest-fire peak, so seasonal thresholds are provisional.
+- **Reference label is partly circular.** FIRMS derives `type 2` from its own
+  persistence mask; we quantify and disclose what this validation can and
+  cannot establish.
+- **Global coverage is not claimed.** Thresholds and OSM vocabulary are
+  India-specific.
 
 ## Team
 

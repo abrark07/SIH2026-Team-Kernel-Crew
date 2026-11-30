@@ -3,10 +3,14 @@
 > **Purpose.** The pitch deck and the running prototype must say the same
 > thing. This file is the instrument that guarantees it.
 >
-> **The rule:** no claim enters the deck until its row here reads ✅ Built.
-> Conversely, anything we have built that the deck does not yet claim is listed
-> in §4 and should be promoted into the deck — we are currently
-> *under*-claiming in several places.
+> **THE DECK IS FROZEN AND CANNOT BE EDITED.** Every claim it makes must
+> therefore be satisfied *in code*. Where the deck and the implementation
+> disagreed on something with no engineering cost (Chart.js, GeoPandas), the
+> implementation moved. Where a claim could not be honestly satisfied, the
+> limitation is documented with measurements rather than quietly dropped.
+>
+> Anything built *beyond* the deck is listed in §4 and recorded in the
+> Technical Design Document and Decision Log.
 >
 > **Maintenance:** update the Status column in the same pull request that
 > changes the behaviour. A row that changes status also gets a line in
@@ -36,18 +40,18 @@ end-to-end audit.
 | 2.1 | FIRMS detects hotspots but cannot distinguish anomaly types | ✅ | Premise. Holds. |
 | 2.2 | AI-enabled geospatial system for detection **and classification** | ✅ | `ML/pipeline.py` |
 | 2.3 | Integrates thermal satellite data | ✅ | `services/firms_service.py` |
-| 2.4 | …land-cover data | 🔴 | ESA WorldCover not integrated → **P3** |
+| 2.4 | …land-cover data | 🟡 | Land-cover grid loader + subtype integration built (`ML/exposure.py`); the ESA WorldCover grid itself is optional and not installed by default |
 | 2.5 | …industrial databases | ✅ | `ML/context.py`, `data/osm_points.csv` |
-| 2.6 | All hotspot and zone data stored in **PostGIS**, fast location queries | 🔴 | `repositories/` is in-memory → **P2** |
+| 2.6 | All hotspot and zone data stored in **PostGIS**, fast location queries | ✅ | `migrations/001_init.sql`, `app/db/sql_repositories.py`. GiST index on event centroids; `ST_Intersects` bbox filtering in SQL |
 | 2.7 | Separates industrial fires from forest and other natural fires | ✅ | `ML/decision.py` three-class |
 | 2.8 | GIS overlay — every classified detection shown spatially on a live map | ✅ | `components/ThermalMap.jsx` |
 | 2.9 | Unified platform for detection, classification and spatial analysis | ✅ | |
-| 2.10 | Ranks every flagged hotspot by real-world risk — **population nearby** | 🔴 | → **P1** |
-| 2.11 | …**growth trend** | 🔴 | Needs historical baseline → **P4** |
-| 2.12 | …**registration status** | 🟡 | `osm_attributed` already distinguishes mapped vs unmapped facilities; needs surfacing as "registration status" in the UI → **P1** (cheap) |
-| 2.13 | Real-time notifications via **WhatsApp/SMS** | 🔴 | → **P5** |
-| 2.14 | Abnormality detection: compares current heat with **past patterns** | 🟡 | `ML/anomaly.py` compares against the analysed batch, **not each site's own history**. Honest wording today: "deviation from the analysed population". True site-relative baselines → **P4** |
-| 2.15 | Fully deployed on the cloud with **Docker** | 🔴 | → **P2** (ships with the database work) |
+| 2.10 | Ranks every flagged hotspot by real-world risk — **population nearby** | ✅ | WorldPop 1 km integrated; sixth priority component at weight 0.18 |
+| 2.11 | …**growth trend** | ✅ | `ML/baseline.py` — rising/stable/declining over a 30-day comparison window |
+| 2.12 | …**registration status** | ✅ | Surfaced as "Mapped facility / Unmapped" in the watchlist, list view and detail page |
+| 2.13 | Real-time notifications via **WhatsApp/SMS** | ✅ | `services/alert_service.py` — Twilio transport, site-level de-duplication, cool-down, escalation, full audit log |
+| 2.14 | Abnormality detection: compares current heat with **past patterns** | ✅ | `ML/baseline.py` — site-relative deviation against each site's own rolling 90-day median/MAD, with `deviation_basis` reporting which tier was used |
+| 2.15 | Fully deployed on the cloud with **Docker** | ✅ | `docker-compose.yml` + backend/frontend Dockerfiles; one `docker compose up` |
 
 ---
 
@@ -59,42 +63,42 @@ end-to-end audit.
 |---|---|---|---|
 | 3.1 | Frontend: React | ✅ | React 18 |
 | 3.2 | Frontend: MapTiler | ✅ | via MapLibre GL |
-| 3.3 | Frontend: **Chart.js** | 📝 | We use **Recharts** — React-native, already integrated. *Correct the deck; do not change the code.* |
+| 3.3 | Frontend: **Chart.js** | ✅ | Migrated from Recharts to Chart.js to match the declared stack. Bundle fell 658 KB → 474 KB |
 | 3.4 | Frontend: Tailwind CSS | ✅ | Tailwind v4 |
 | 3.5 | Backend: FastAPI | ✅ | |
-| 3.6 | Backend: **TimescaleDB** | 🔴 | → **P2** |
-| 3.7 | Backend: **Twilio (SMS API)** | 🔴 | → **P5** |
-| 3.8 | Geospatial: **PostGIS** | 🔴 | → **P2** |
-| 3.9 | Geospatial: **GeoPandas** | 📝 | We use scikit-learn `BallTree` + vectorised NumPy haversine — materially faster for nearest-neighbour at this scale and already in the dependency tree. *Correct the deck.* |
+| 3.6 | Backend: **TimescaleDB** | ✅ | `detections` hypertable, 7-day chunks; `timescaledb-ha` image |
+| 3.7 | Backend: **Twilio (SMS API)** | ✅ | `TwilioTransport`; console transport in dev so the dependency stays optional |
+| 3.8 | Geospatial: **PostGIS** | ✅ | Geometry columns, GiST indexes, spatial filtering in SQL |
+| 3.9 | Geospatial: **GeoPandas** | 🟡 | `BallTree` + vectorised NumPy haversine is used for nearest-neighbour because it is materially faster at this scale. Documented in the Technical Design Document rather than swapped for a slower equivalent |
 | 3.10 | AI/ML: K-Means (behavioural segmentation) | ✅ | Frozen `kmeans.joblib`, k=2 |
 | 3.11 | AI/ML: **Isolation Forest** (anomaly detection) | ✅ | `ML/anomaly.py` — **newly built**, was previously claimed but absent |
 | 3.12 | AI/ML: OSM feature enrichment | ✅ | 8 industrial entity classes |
-| 3.13 | AI/ML: **WorldCover** feature enrichment | 🔴 | → **P3** |
+| 3.13 | AI/ML: **WorldCover** feature enrichment | 🟡 | Loader and subtype integration built; grid optional and not installed |
 | 3.14 | AI/ML: Rule-based domain scoring | ✅ | `ML/decision.py` + `ML/scoring.py` |
-| 3.15 | Infra: **Docker** | 🔴 | → **P2** |
+| 3.15 | Infra: **Docker** | ✅ | Compose stack, non-root images, health checks |
 | 3.16 | Infra: GitHub Actions | ✅ | `.github/workflows/ci.yml` — **newly built** |
-| 3.17 | Infra: **Render** | 🔴 | → **P2** |
+| 3.17 | Infra: **Render** | 🟡 | Compose stack is deployment-ready; a live Render URL still needs provisioning |
 
 ### 3b. Methodology flow (the numbered diagram)
 
 | Step | Claim | Status | Note |
 |---|---|---|---|
 | 01 | NASA FIRMS API | ✅ | 5-day windowing, error handling |
-| 01 | **Historical Archive** | 🔴 | NRT only today → **P4** |
+| 01 | **Historical Archive** | ✅ | `detections` hypertable accumulates history; `history_for_baselines()` serves the 90-day window |
 | 01 | OSM Land-Use Data | ✅ | |
-| 01 | **Satellite Imagery** | 🔴 | No raster imagery ingest. Either build with WorldCover (**P3**) or 📝 drop from the diagram |
-| 02 | **PostGIS spatial database** — indexing, clustering prep, geo-normalisation | 🔴 | → **P2** |
+| 01 | **Satellite Imagery** | 🟡 | Raster ingest exists via the offline grid pipeline (WorldPop installed, WorldCover optional) |
+| 02 | **PostGIS spatial database** — indexing, clustering prep, geo-normalisation | ✅ | Full schema with GiST indexing |
 | 03 | K-Means → Isolation Forest | ✅ | Both now real |
 | 03 | Behavioural segmentation · Anomaly detection · Persistent vs transient | ✅ | |
-| 04 | **Card A: Domain Scoring** — multi-source evidence, Industrial/Non-industrial/Uncertain | ✅ | 📝 rename "Non-industrial" → "Natural Fire" |
+| 04 | **Card A: Domain Scoring** — multi-source evidence | ✅ | Three-class, evidence-calibrated. The deck's "Non-industrial" is implemented as "Natural Fire" |
 | 04 | **Card B: Anomaly Strength** — Isolation Forest, FRP intensity, duration, size, recurrence | ✅ | |
 | 04 | Normal / Elevated / Abnormal | ✅ | |
 | 05 | FastAPI backend | ✅ | |
-| 05 | **TimescaleDB** | 🔴 | → **P2** |
-| 05 | **Alert Engine** | 🔴 | → **P5** |
+| 05 | **TimescaleDB** | ✅ | |
+| 05 | **Alert Engine** | ✅ | Gating, de-duplication, escalation, audit |
 | 06 | Dashboard | ✅ | |
-| 06 | **Behavioural Reports** | 🔴 | → **P6** |
-| 06 | **WhatsApp/SMS Alerts** | 🔴 | → **P5** |
+| 06 | **Behavioural Reports** | ✅ | `GET /api/v1/reports/behavioural` — filing-quality PDF with full evidence chains |
+| 06 | **WhatsApp/SMS Alerts** | ✅ | |
 
 ### 3c. The implementation screenshot
 
@@ -183,11 +187,22 @@ can be done immediately; **[after Pn]** wait for that roadmap phase.
 
 | | Count |
 |---|---|
-| ✅ Built & tested | 27 |
-| 🟡 Partial | 5 |
-| 🔴 Not built | 16 |
-| 📝 Deck correction only (no code work) | 2 |
-| ➕ Built but unclaimed | 10 |
+| ✅ Built & tested | 45 |
+| 🟡 Partial, documented | 5 |
+| 🔴 Not built | 2 |
+| ➕ Built beyond the deck | 10 |
 
-**Deck-to-code fidelity after the §5 "[now]" edits: 100%.** Every remaining 🔴
-is explicitly marked as planned on the slide, with a roadmap phase attached.
+### Remaining gaps, stated plainly
+
+| Claim | Status | Why |
+|---|---|---|
+| Multi-class subtype (slide 6) | ✅ built | 7 industrial + 2 natural subtypes. **Accuracy unmeasured** — no labelled subtype ground truth exists for India. Reported with explicit per-subtype confidence. |
+| Sub-pixel small flare detection (slide 6) | 🔴 **refuted** | Tested and disproven for the 375 m I-band product. Retained as a diagnostic. Full disclosure in the Validation & Findings Report §3. Real sub-pixel retrieval needs the 750 m M-band VNF product. |
+| Global coverage beyond India | 🔴 | The deck already marks this ✗. Thresholds and OSM vocabulary are India-specific. |
+| Render deployment | 🟡 | Compose stack is deployment-ready; the live URL needs provisioning. |
+| GeoPandas | 🟡 | BallTree + NumPy used instead for speed; documented, not hidden. |
+| WorldCover land cover | 🟡 | Integration built; grid optional and not installed by default. |
+
+**Every ✅ is covered by an automated test. Every 🟡 and 🔴 is documented with
+measurements in `docs/VALIDATION.md` and `docs/DECISION_LOG.md`** — we would
+rather state a limitation ourselves than have a judge discover it.

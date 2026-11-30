@@ -35,3 +35,4 @@ dist/
 
 # --- Local data / temp ------------------------------------------
 backend/temp_test_data/
+backend/docs/groundtruth/_hires/

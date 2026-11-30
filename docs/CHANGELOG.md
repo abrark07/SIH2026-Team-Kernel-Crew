@@ -9,6 +9,140 @@ Format: newest first. Tags — **Fixed** · **Added** · **Changed** ·
 
 ---
 
+## 2026-10-13 (evening) — Prototype completion and live verification
+
+Deployment deliberately deferred. This cycle made the prototype genuinely
+*demonstrable* and verified every screen by driving the real UI in a browser
+against the real backend.
+
+### Added
+
+- **Offline sample mode** (`services/sample_data_service.py`). The full
+  pipeline runs on the bundled 13,609-detection VIIRS extract with **no FIRMS
+  key and no network**, reproducing the validated results exactly. A
+  prototype that needs a live key and conference wifi is not demonstrable.
+- **Automatic alert dispatch on run completion.** Previously alerts only
+  fired from a manual endpoint; a notification system that needs a human to
+  press "evaluate" is not a notification system.
+- **Per-run alert budget.** A nationwide sweep qualified **85 alerts in one
+  run** — indistinguishable from spam. Highest-priority events now spend a
+  configurable budget first; the rest are suppressed with a stated reason.
+- **Analysis controls** — source, region preset and date range, defaulting so
+  the first half of the bundled month becomes the site baseline.
+- **Alerts page** — subscriptions with geofence and thresholds, plus the full
+  delivery log with suppression reasoning.
+- **Real per-night observations** (`nightly`) carried to the detail chart.
+- **Site baselines in sample mode**, so growth trend, 30-day persistence and
+  site-relative deviation are demonstrable without a database.
+- **Keyless fallback basemap.** The map used to refuse to render without a
+  MapTiler key, breaking the most visible part of the product on a fresh
+  clone. It now renders a self-contained schematic style and says so.
+- `docs/DEMO_WALKTHROUGH.md` and `docs/screenshots/` — the running prototype,
+  captured from a real browser session.
+
+### Fixed — found by running the real thing
+
+- **Read-only array crash.** `apply_site_context` wrote into a NumPy view
+  that pandas returns read-only when the dtype already matches, failing every
+  nationwide run with baselines. Small fixtures never caught it because
+  `astype` happened to copy; a 6,431-detection run did. Regression test added.
+- **Silent type bug in baselines.** `compute_site_baselines` never coerced
+  numerics, so CSV-string history concatenated instead of summing
+  (`'0.791.41.29'`). Now coerced at the boundary.
+- **MapLibre worker never shipped.** `optimizeDeps.exclude: ["maplibre-gl"]`
+  — a dev-server workaround inherited from the original repo — suppressed
+  emission of MapLibre's module worker in production builds. Markers kept
+  working, so the failure was invisible, but MapLibre parses every GeoJSON
+  source in that worker: **the density heatmap rendered blank** with only a
+  console warning. A Vite plugin now emits the worker beside its chunk.
+  Console errors went from 6 to **0**.
+- **Saturated heatmap.** A fixed 60 px radius floods an entire country at
+  national zoom. Radius, intensity and opacity are now interpolated over zoom.
+- **Unreadable marker density.** 4,893 markers at once; capped to the top 300
+  by priority, with the cap stated. Watchlist capped to 50, rankings paginated.
+- **Order-dependent tests.** Alert cool-down state lives in the delivery log,
+  so one test's alerts suppressed the next test's. `AlertRuntime.reset()`
+  added and used in both suites.
+
+### Verified
+
+Full stack driven in a real browser: cold start, run panel, live run
+(6,431 detections → 2,708 events in ~17 s), event selection, heatmap,
+rankings, detail and alerts. **Zero console errors.** 70 backend tests,
+16 frontend tests, 42 live-server audit checks.
+
+---
+
+## 2026-10-13 (later) — Prototype completion against the frozen deck
+
+The pitch deck is fixed and cannot be edited, so every claim it makes was
+closed **in code**. Backend `0.2.0 → 0.3.0`.
+
+### Added — closing deck claims
+
+- **Multi-class subtype** (`ML/subtype.py`). Seven industrial and two natural
+  subtypes from a decision table over OSM entity class, thermal behaviour and
+  Indian seasonality. Strictly subordinate to the primary class.
+- **Population exposure** (`ML/exposure.py`). WorldPop 1 km UN-adjusted India
+  aggregated offline to a 2.1 MB grid; sixth priority component at weight
+  0.18. A 2° georeferencing bug in the preprocessing was found and fixed
+  before shipping; the grid now validates against known city populations.
+- **Site-relative baselines** (`ML/baseline.py`). Rolling 90-day median/MAD
+  per site, 30-day persistence, growth trend. Anomaly scoring is upgraded
+  from batch-relative to site-relative where history suffices, and always
+  reports which tier was used.
+- **PostGIS + TimescaleDB** (`migrations/`, `app/db/`). Events in PostGIS with
+  GiST indexing and SQL-side spatial filtering; detections in a TimescaleDB
+  hypertable. Swapping the backend required **zero** service or route changes.
+- **Docker deployment**. `docker-compose.yml` with timescaledb-ha, non-root
+  backend image, nginx-served frontend.
+- **Alert engine** (`services/alert_service.py`). Twilio WhatsApp/SMS with
+  site-level de-duplication, cool-down, escalation-breaks-cooldown, and a
+  complete audit of every decision including suppressions.
+- **Behavioural reports** (`services/report_service.py`). Filing-quality PDF
+  with priority ranking and per-event evidence chains.
+- **Registration status** surfaced as Mapped facility / Unmapped.
+- **Validation harness** (`scripts/validate_against_firms_type.py`).
+
+### Changed — on evidence
+
+- **Industrial classification rebuilt.** Swept against the FIRMS `type`
+  reference over 4,838 labelled events. Recurrence (≥3 nights, not bursting,
+  not spreading) replaced OSM proximity as the gate.
+  **Precision 48.57% → 72.73%, F1 18.44% → 30.28%, false positives 126 → 67.**
+- **OSM demoted** from classification gate to attribution/confidence signal
+  after measuring 29.5% precision against a 21.6% base rate.
+- **Source identity separated from incident.** The deck's two-night Vadodara
+  scenario falls below the recurrence bar, so `is_industrial_incident` was
+  added rather than weakening a calibrated threshold. Cost: −1.79 pts
+  precision, accepted and documented.
+- **Steel/cement threshold recalibrated** 345 K → 325 K after measuring that
+  345 K sat at the 99.4th percentile and selected one event.
+- **Chart.js replaces Recharts** to match the deck's declared stack. Bundle
+  658 KB → 474 KB.
+
+### Rejected — by measurement
+
+- **Sub-pixel flare detection via TI4−TI5 contrast.** Tested against the
+  FIRMS reference and **refuted**: lift < 1 at every threshold, falling
+  monotonically. VIIRS Nightfire needs 750 m M-band radiances; the 375 m
+  I-band feed has only two thermal bands. Retained as a diagnostic and
+  excluded from classification, enforced by a regression test. Promoting it
+  would have misclassified 122 vegetation fires.
+
+### Docs
+
+- `docs/TECHNICAL_DESIGN.md`, `docs/VALIDATION.md`, `docs/DECISION_LOG.md`,
+  `docs/DATA_SOURCES.md`, plus five rendered PDFs in `docs/pdf/`.
+
+### Tests
+
+79 automated tests (60 backend + 3 SQL integration + 16 frontend) plus a
+40-check live-server audit. CI now runs against a real timescaledb-ha service
+container and executes the FIRMS validation on every push.
+
+---
+
 ## 2026-10-13 — Pipeline audit and remediation
 
 Full end-to-end audit of backend, API layer, orchestration and UI, with every

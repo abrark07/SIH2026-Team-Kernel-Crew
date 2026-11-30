@@ -12,6 +12,28 @@ jobs:
     defaults:
       run:
         working-directory: backend
+
+    # The real thing: PostGIS + TimescaleDB in one server, so the spatial
+    # schema, the GiST indexes and the detections hypertable are all
+    # exercised rather than stubbed.
+    services:
+      postgres:
+        image: timescale/timescaledb-ha:pg16
+        env:
+          POSTGRES_USER: geosentinel
+          POSTGRES_PASSWORD: geosentinel
+          POSTGRES_DB: geosentinel_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U geosentinel"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      TEST_DATABASE_URL: postgresql://geosentinel:geosentinel@localhost:5432/geosentinel_test
+
     steps:
       - uses: actions/checkout@v4
 
@@ -22,7 +44,7 @@ jobs:
           cache-dependency-path: backend/requirements.txt
 
       - name: Install dependencies
-        run: pip install -r requirements.txt pytest
+        run: pip install -r requirements.txt pytest pytest-asyncio asyncpg
 
       - name: Verify the frozen ML artifacts load
         run: |
@@ -35,6 +57,9 @@ jobs:
 
       - name: Run tests
         run: python -m pytest tests/ -q
+
+      - name: Validate the classifier against the FIRMS reference label
+        run: python scripts/validate_against_firms_type.py
 
   frontend:
     name: Frontend (lint, test, build)

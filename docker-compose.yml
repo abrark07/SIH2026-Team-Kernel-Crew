@@ -1,0 +1,71 @@
+# GeoSentinel full stack.
+#
+#   docker compose up --build
+#
+#   database  TimescaleDB + PostGIS   localhost:5432
+#   backend   FastAPI                 http://localhost:8000/docs
+#   frontend  React (nginx)           http://localhost:5173
+#
+# The timescaledb-ha image is used deliberately: it ships PostGIS and
+# TimescaleDB in one server, which the schema needs together -- the
+# detections hypertable and the spatially indexed events table live in
+# the same database.
+
+services:
+  database:
+    image: timescale/timescaledb-ha:pg16
+    container_name: geosentinel-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-geosentinel}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-geosentinel}
+      POSTGRES_DB: ${POSTGRES_DB:-geosentinel}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - geosentinel-data:/home/postgres/pgdata/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-geosentinel} -d ${POSTGRES_DB:-geosentinel}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: geosentinel-api
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      STORAGE_BACKEND: postgres
+      DATABASE_URL: postgresql://${POSTGRES_USER:-geosentinel}:${POSTGRES_PASSWORD:-geosentinel}@database:5432/${POSTGRES_DB:-geosentinel}
+      FIRMS_MAP_KEY: ${FIRMS_MAP_KEY:-}
+      FIRMS_SOURCE: ${FIRMS_SOURCE:-VIIRS_NOAA21_NRT}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:3000}
+      ALERTS_ENABLED: ${ALERTS_ENABLED:-false}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_FROM_WHATSAPP: ${TWILIO_FROM_WHATSAPP:-}
+      TWILIO_FROM_SMS: ${TWILIO_FROM_SMS:-}
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000}
+        VITE_MAPTILER_KEY: ${VITE_MAPTILER_KEY:-}
+    container_name: geosentinel-web
+    depends_on:
+      - backend
+    ports:
+      - "5173:80"
+    restart: unless-stopped
+
+volumes:
+  geosentinel-data:
