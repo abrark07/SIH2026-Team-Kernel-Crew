@@ -1,0 +1,37 @@
+chip_id,industrial_visible,feature_type,confidence,notes
+S001,yes,heavy_industry,high,large sheds + dark slag/coal yards + rail sidings
+S002,yes,industrial_estate,high,dense regular factory sheds across whole frame
+S003,yes,mill_complex,high,long parallel mill buildings beside river
+S004,yes,industrial_sheds,medium,riverside sheds with disturbed/excavated ground
+S005,yes,cement_or_sugar,high,circular silos + processing train in farmland
+S006,yes,steel_rail,high,heavy plant with extensive rail yards
+S007,yes,chemical_plant,high,process units + storage on large walled site
+S008,yes,steel_coke,high,coke-oven batteries and long stockpile sheds
+S009,yes,sponge_iron,high,ore stockpiles + kiln sheds
+S010,no,none_agricultural,high,open field/wetland at crosshair; no structures
+S011,yes,sponge_iron,high,linear kiln hall + dark yard in forest clearing
+S012,yes,power_or_cement,high,covered conveyor + coal store + stacks
+S013,yes,tank_farm_plant,high,tank farm NW + process plant at crosshair
+S014,unclear,mine_overburden,low,vegetated spoil at crosshair; plant ~250 m SE
+S015,yes,steel_stockyard,high,rail sidings + long stockpile sheds
+S016,yes,refinery,high,tank farm + process units + stacks
+S017,yes,cement,high,clinker silos + preheater tower + quarry
+S018,yes,cement,high,long clinker store + silos + limestone quarry
+S019,yes,coke_steel,high,coke batteries; visible plume in frame
+S020,yes,industrial_tanks,medium,tanks + sheds + yard
+S021,yes,cement,high,full cement line adjacent to town
+S022,no,none_agricultural,high,field mosaic with burn scar; no structures
+S023,yes,opencast_mine,medium,open pit with benches + dark coal stock
+S024,no,none_agricultural,high,fields and village; no industrial structures
+S025,yes,cement,high,limestone processing line + silo
+S026,yes,opencast_mine,high,haul roads and benches across full frame
+S027,unclear,cloud_obscured,low,cloud over crosshair; cannot assess
+S028,yes,steel_rail,high,red-roofed mill halls + sidings
+S029,yes,integrated_steel,high,integrated works; blast furnaces and yards
+S030,yes,steel_sponge_iron,high,large mill hall + stockyard
+S031,yes,coal_washery,high,coal stockpiles + handling plant + sidings
+S032,yes,chemical_fertiliser,high,process towers + utilities on walled site
+S033,yes,factory_compound,medium,factory sheds along canal/rail corridor
+S034,yes,industrial_complex,high,multi-shed works with yards
+S035,no,none_vegetation,high,riverine forest and village; no structures
+S036,no,none_agricultural,high,fields/village; sheds ~400 m NE of crosshair

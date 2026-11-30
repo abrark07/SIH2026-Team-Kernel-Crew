@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.core.config import get_settings
-from app.api.routes import analysis, events, dashboard, health
+from app.api.routes import alerts, analysis, dashboard, events, health, reports
 
 # Suppress httpx's default request logging — it logs full URLs which
 # would expose the FIRMS MAP_KEY embedded in the request path.
@@ -60,6 +60,18 @@ async def lifespan(app: FastAPI):
             ", ".join(missing),
         )
 
+    if settings.use_postgres:
+        from app.db.session import close_pool, init_pool
+        logger.info("Storage backend: PostGIS + TimescaleDB")
+        await init_pool(settings.DATABASE_URL)
+        try:
+            yield
+        finally:
+            await close_pool()
+        logger.info("Shutting down.")
+        return
+
+    logger.info("Storage backend: in-memory (results do not survive a restart)")
     yield
     logger.info("Shutting down.")
 
@@ -100,6 +112,8 @@ app.include_router(health.router,    prefix=API_PREFIX)
 app.include_router(analysis.router,  prefix=API_PREFIX)
 app.include_router(events.router,    prefix=API_PREFIX)
 app.include_router(dashboard.router, prefix=API_PREFIX)
+app.include_router(alerts.router,    prefix=API_PREFIX)
+app.include_router(reports.router,   prefix=API_PREFIX)
 
 
 # ── Global exception handler ───────────────────────────────────

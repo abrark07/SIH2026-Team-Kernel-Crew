@@ -29,6 +29,7 @@ class AnalysisRepository:
         bbox: List[float],
         start_date: str,
         end_date: str,
+        source: str = "firms",
     ) -> Dict[str, Any]:
         """Create a new analysis run record and return its metadata."""
         with self._lock:
@@ -47,6 +48,8 @@ class AnalysisRepository:
                 "detection_count": None,
                 "event_count": None,
                 "error": None,
+                "source": source,
+                "alerts_sent": None,
             }
             self._runs[run_id] = record
             return dict(record)

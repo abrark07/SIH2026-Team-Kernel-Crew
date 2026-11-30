@@ -89,10 +89,16 @@ class AnalysisService:
         analysis_repo: AnalysisRepository,
         event_repo: EventRepository,
         firms_service: FirmsService,
+        detection_repo=None,
+        sample_service=None,
+        alert_runtime=None,
     ) -> None:
         self._runs = analysis_repo
         self._events = event_repo
         self._firms = firms_service
+        self._detections = detection_repo
+        self._sample = sample_service
+        self._alerts = alert_runtime
         self._settings = get_settings()
 
     # --- public ---------------------------------------------------
@@ -103,6 +109,7 @@ class AnalysisService:
             bbox=request.bbox,
             start_date=request.start_date.isoformat(),
             end_date=request.end_date.isoformat(),
+            source=request.source,
         )
         return AnalysisResponse(
             run_id=run["run_id"],
@@ -121,13 +128,25 @@ class AnalysisService:
         frontend can surface it instead of polling a run that silently
         stopped.
         """
+        using_sample = request.source == "sample"
         await self._runs.update_run(
             run_id,
-            {"status": "fetching", "message": "Fetching FIRMS detections..."},
+            {
+                "status": "fetching",
+                "message": (
+                    "Loading bundled sample detections..."
+                    if using_sample else "Fetching FIRMS detections..."
+                ),
+            },
         )
 
+        source = self._sample if using_sample else self._firms
+        if source is None:
+            await self._fail(run_id, "Requested data source is unavailable.")
+            return
+
         try:
-            detections = await self._firms.fetch_firms_data(
+            detections = await source.fetch_firms_data(
                 bbox=request.bbox,
                 start_date=request.start_date,
                 end_date=request.end_date,
@@ -135,6 +154,10 @@ class AnalysisService:
         except FirmsServiceError as exc:
             logger.warning("Run %s: FIRMS fetch failed - %s", run_id, exc)
             await self._fail(run_id, f"FIRMS fetch failed: {exc}")
+            return
+        except Exception as exc:  # noqa: BLE001 - recorded on the run
+            logger.exception("Run %s: data source failed", run_id)
+            await self._fail(run_id, f"Data source failed: {exc}")
             return
 
         logger.info("Run %s: fetched %d FIRMS detections", run_id, len(detections))
@@ -161,25 +184,75 @@ class AnalysisService:
             },
         )
 
+        # Site baselines need history preceding the analysis window.
+        history = None
+        if using_sample and self._sample is not None:
+            try:
+                history = await self._sample.history_before(
+                    request.bbox, request.start_date
+                )
+            except Exception as exc:  # noqa: BLE001 - baselines are optional
+                logger.warning("Run %s: sample history unavailable - %s", run_id, exc)
+
+        # Persist the raw detections so history accumulates for baselines.
+        if self._detections is not None:
+            try:
+                await self._detections.store(run_id, detections)
+                history = await self._detections.history_for_baselines(
+                    request.start_date.isoformat()
+                )
+                logger.info(
+                    "Run %s: %d historical detections available for baselines",
+                    run_id, len(history),
+                )
+            except Exception as exc:  # noqa: BLE001 - history is optional
+                logger.warning("Run %s: detection history unavailable - %s", run_id, exc)
+
         try:
             # CPU-bound: keep it off the event loop.
-            events = await asyncio.to_thread(self._run_pipeline, run_id, detections)
+            events = await asyncio.to_thread(self._run_pipeline, run_id, detections, history)
         except Exception as exc:  # noqa: BLE001 - recorded on the run
             logger.exception("Run %s: ML pipeline failed", run_id)
             await self._fail(run_id, f"ML pipeline failed: {exc}")
             return
 
-        self._events.replace_run_events(run_id, events)
+        result = self._events.replace_run_events(run_id, events)
+        if hasattr(result, "__await__"):
+            await result
+
+        # Close the loop: a notification system that needs a human to press
+        # "evaluate" is not a notification system.
+        alerts_sent = await self._dispatch_alerts(run_id, events)
+
         await self._runs.update_run(
             run_id,
             {
                 "status": "completed",
                 "message": f"Classified {len(events)} thermal events.",
                 "event_count": len(events),
+                "alerts_sent": alerts_sent,
                 "error": None,
             },
         )
         logger.info("Run %s: completed with %d events", run_id, len(events))
+
+    async def _dispatch_alerts(self, run_id: str, events) -> int:
+        """Evaluate subscriptions against a completed run. Never raises."""
+        if self._alerts is None or not getattr(self._alerts, "subscriptions", None):
+            return 0
+        try:
+            decisions = await self._alerts.evaluate_run(
+                run_id, events, self._alerts.subscriptions
+            )
+            sent = sum(1 for d in decisions if d.status == "sent")
+            logger.info(
+                "Run %s: %d alerts dispatched, %d suppressed",
+                run_id, sent, sum(1 for d in decisions if d.status == "suppressed"),
+            )
+            return sent
+        except Exception:  # noqa: BLE001 - alerting must not fail a run
+            logger.exception("Run %s: alert evaluation failed", run_id)
+            return 0
 
     # --- internals ------------------------------------------------
 
@@ -190,7 +263,7 @@ class AnalysisService:
         self._events.replace_run_events(run_id, [])
 
     def _run_pipeline(
-        self, run_id: str, detections: List[Dict[str, Any]]
+        self, run_id: str, detections: List[Dict[str, Any]], history=None
     ) -> List[Dict[str, Any]]:
         """Synchronous pipeline execution (runs in a worker thread)."""
         import pandas as pd
@@ -210,7 +283,10 @@ class AnalysisService:
                 run_id, OSM_DATA_PATH,
             )
 
-        results = MLPipeline().predict(pd.DataFrame(detections), osm_data=osm_data)
+        history_df = pd.DataFrame(history) if history else None
+        results = MLPipeline().predict(
+            pd.DataFrame(detections), osm_data=osm_data, history=history_df
+        )
         if results is None or len(results) == 0:
             return []
 
@@ -265,6 +341,14 @@ class AnalysisService:
             ),
             "classification_evidence": list(row.get("classification_evidence") or []),
 
+            # --- subtype (deck slide 6) ---
+            "subtype": _clean(row.get("subtype")),
+            "subtype_confidence": _as_float(row.get("subtype_confidence"), 0.0),
+            "subtype_evidence": list(row.get("subtype_evidence") or []),
+            "is_subpixel_flare": bool(row.get("is_subpixel_flare", False)),
+            "thermal_contrast_k": _as_float(row.get("thermal_contrast_k")),
+            "is_industrial_incident": bool(row.get("is_industrial_incident", False)),
+
             # --- behaviour + anomaly (Card B) ---
             "behavior_type": str(_clean(row.get("behavior_type")) or "Unknown"),
             "behavior_cluster": _as_int(row.get("behavior_cluster"), -1),
@@ -272,12 +356,24 @@ class AnalysisService:
             "anomaly_score": _as_float(row.get("anomaly_score"), 0.0),
             "anomaly_method": str(_clean(row.get("anomaly_method")) or "unavailable"),
             "anomaly_evidence": list(row.get("anomaly_evidence") or []),
+            "deviation_basis": str(_clean(row.get("deviation_basis")) or "batch"),
+            "site_deviation": _as_float(row.get("site_deviation")),
+            "site_id": _clean(row.get("site_id")),
+            "growth_trend": _clean(row.get("growth_trend")),
+            "growth_trend_pct": _as_float(row.get("growth_trend_pct")),
+            "persistence_30d": _as_float(row.get("persistence_30d")),
+            "baseline_median_frp": _as_float(row.get("baseline_median_frp")),
+            "baseline_active_nights": _as_int(row.get("baseline_active_nights")),
 
             # --- priority ---
             "priority_score": _as_float(row.get("priority_score"), 0.0),
             "risk_level": str(_clean(row.get("risk_level")) or "low"),
             "priority_components": dict(row.get("priority_components") or {}),
-            "population_nearby": _clean(row.get("population_nearby")),
+            "priority_basis": str(_clean(row.get("priority_basis")) or "full"),
+            "population_nearby": _as_int(row.get("population_nearby")),
+            "population_band": _clean(row.get("population_band")),
+            "exposure_radius_km": _as_float(row.get("exposure_radius_km")),
+            "land_cover": _clean(row.get("land_cover")),
 
             # --- temporal ---
             "first_detected": _as_date(row.get("start_date")),
@@ -300,6 +396,7 @@ class AnalysisService:
             "centroid_drift_km": _as_float(row.get("centroid_drift_km"), 0.0),
             "spread_rate_km_per_day": _as_float(row.get("spread_rate_km_per_day"), 0.0),
             "burst_neighbor_count": _as_int(row.get("burst_neighbor_count"), 0),
+            "nightly": list(row.get("nightly") or []),
 
             # --- industrial context ---
             "nearest_entity": str(entity) if attributed else None,
@@ -310,4 +407,5 @@ class AnalysisService:
             "nearest_entity_km": entity_km,
             "osm_attributed": attributed,
             "nearest_osm": osm_distances,
+            "site_id": _clean(row.get("site_id")),
         }

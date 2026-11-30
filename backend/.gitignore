@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+
+# Secrets - FIRMS_MAP_KEY and Twilio credentials live here
+.env
+.env.*
+!.env.example
+
+# Local artefacts
+.tile_cache/
+docs/groundtruth/_hires/
+docs/groundtruth/review_sheet_p*.png
+*.db
+*.sqlite3

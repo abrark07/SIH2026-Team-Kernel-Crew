@@ -44,6 +44,31 @@ class Settings(BaseSettings):
         ),
     )
 
+    # --- Storage ------------------------------------------------
+    STORAGE_BACKEND: str = Field(
+        default="memory",
+        description=(
+            "'postgres' for PostGIS + TimescaleDB, 'memory' for the "
+            "in-process store used by tests and quick local runs."
+        ),
+    )
+    DATABASE_URL: str = Field(
+        default="postgresql://geosentinel:geosentinel@localhost:5432/geosentinel",
+        description="PostgreSQL DSN (PostGIS + TimescaleDB extensions required)",
+        repr=False,
+    )
+
+    # --- Alerting -----------------------------------------------
+    TWILIO_ACCOUNT_SID: str = Field(default="", repr=False)
+    TWILIO_AUTH_TOKEN: str = Field(default="", repr=False)
+    TWILIO_FROM_WHATSAPP: str = Field(default="", description="e.g. whatsapp:+14155238886")
+    TWILIO_FROM_SMS: str = Field(default="")
+    ALERT_COOLDOWN_HOURS: int = Field(
+        default=12,
+        description="Minimum gap between alerts for the same site and subscription",
+    )
+    ALERTS_ENABLED: bool = Field(default=False)
+
     # --- CORS ---------------------------------------------------
     CORS_ORIGINS: str = Field(
         default="http://localhost:3000,http://localhost:5173",
@@ -55,6 +80,10 @@ class Settings(BaseSettings):
     APP_VERSION: str = "0.2.0"
 
     # --- helpers ------------------------------------------------
+    @property
+    def use_postgres(self) -> bool:
+        return self.STORAGE_BACKEND.lower() == "postgres"
+
     @property
     def cors_origin_list(self) -> List[str]:
         """Parse the comma-separated CORS_ORIGINS string into a list."""

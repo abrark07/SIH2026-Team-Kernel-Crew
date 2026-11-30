@@ -7,7 +7,9 @@ GET  /api/v1/analysis/runs/{run_id} - poll one run
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 
 from app.core.config import get_settings
-from app.core.dependencies import get_analysis_repository, get_analysis_service
+from app.core.dependencies import (
+    get_analysis_repository, get_analysis_service, get_sample_data_service,
+)
 from app.schemas.analysis import (
     AnalysisRequest,
     AnalysisResponse,
@@ -38,12 +40,22 @@ async def run_analysis(
 ) -> AnalysisResponse:
     settings = get_settings()
 
-    if not settings.FIRMS_MAP_KEY:
+    if request.source == "sample":
+        if not get_sample_data_service().available:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=(
+                    "The bundled sample dataset is missing from "
+                    "backend/data/. Restore it or use source='firms'."
+                ),
+            )
+    elif not settings.FIRMS_MAP_KEY:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=(
-                "FIRMS_MAP_KEY is not configured on the server, so no "
-                "detections can be fetched. Set it in backend/.env."
+                "FIRMS_MAP_KEY is not configured, so live detections cannot "
+                "be fetched. Set it in backend/.env, or run with "
+                "source='sample' to use the bundled VIIRS dataset."
             ),
         )
 
@@ -60,6 +72,19 @@ async def run_analysis(
     response = await service.start_analysis(request)
     background_tasks.add_task(service.execute_analysis, response.run_id, request)
     return response
+
+
+@router.get(
+    "/sample-coverage",
+    summary="What the bundled sample dataset covers",
+    description=(
+        "Extent and period of the bundled VIIRS extract, so the UI can "
+        "offer a demo run that is guaranteed to return results without a "
+        "FIRMS key or a network connection."
+    ),
+)
+async def sample_coverage(service=Depends(get_sample_data_service)):
+    return service.coverage()
 
 
 @router.get(

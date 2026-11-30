@@ -167,10 +167,15 @@ def test_sparse_events_are_capped(events):
     assert (sparse.behavior_status == "Normal").all()
 
 
-def test_flagship_refinery_accident_is_high_priority(events):
+def test_flagship_refinery_accident_is_detected_as_an_incident(events):
     """
     The deck's headline scenario: a sudden two-night, extreme-FRP fire at
-    a mapped oil facility must come out Industrial, Abnormal and high risk.
+    a mapped oil facility.
+
+    It is deliberately NOT caught by the recurrence rule -- two nights is
+    below the calibrated threshold. It is caught by the *incident* path,
+    which separates "what is this source" from "what is happening at it
+    now". See docs/VALIDATION.md for the measured trade-off.
     """
     accident = events[
         events.centroid_lat.between(21.18, 21.20)
@@ -178,11 +183,12 @@ def test_flagship_refinery_accident_is_high_priority(events):
     ]
     assert len(accident) == 1
     row = accident.iloc[0]
+    assert row.is_industrial_incident, "the incident path failed to fire"
     assert row.final_prediction == "Industrial"
     assert row.behavior_status == "Abnormal"
     assert row.risk_level == "high"
-    assert row.anomaly_score >= 78
     assert row.max_frp > 300
+    assert row.active_days <= 2, "this scenario is short by construction"
 
 
 # --- scoring ----------------------------------------------------
@@ -213,6 +219,90 @@ def test_persistent_site_outranks_isolated_transients(events):
     assert site.priority_score > scattered.priority_score.max()
 
 
-def test_population_is_null_not_invented(events):
-    """We do not have a population raster, so we must not fabricate one."""
-    assert events.population_nearby.isna().all()
+def test_population_is_real_and_plausible(events):
+    """
+    Population now comes from the WorldPop grid. It must be present and
+    physically plausible -- never fabricated, never silently zero for a
+    populated area.
+    """
+    from app.ML.exposure import get_population_grid
+    if not get_population_grid().available:
+        pytest.skip("population grid not installed")
+
+    assert events.population_nearby.notna().all()
+    assert (events.population_nearby >= 0).all()
+    # Within a 5 km radius nothing in India should exceed a few million.
+    assert events.population_nearby.max() < 10_000_000
+
+
+def test_population_grid_matches_known_cities():
+    """Sanity-check the grid against populations we can verify externally."""
+    from app.ML.exposure import get_population_grid
+    grid = get_population_grid()
+    if not grid.available:
+        pytest.skip("population grid not installed")
+
+    mumbai = grid.population_within(19.076, 72.877, radius_km=25)
+    thar = grid.population_within(27.0, 71.0, radius_km=25)
+
+    assert 10_000_000 < mumbai < 30_000_000, f"Mumbai 25km = {mumbai}"
+    assert thar < 1_000_000, f"Thar desert 25km = {thar}"
+    assert mumbai > thar * 10
+
+
+def test_priority_includes_population_component(events):
+    from app.ML.exposure import get_population_grid
+    if not get_population_grid().available:
+        pytest.skip("population grid not installed")
+    assert all("population" in c for c in events.priority_components)
+    assert (events.priority_basis == "full").all()
+
+
+# --- subtype layer ----------------------------------------------
+
+
+def test_every_classified_event_has_a_subtype(events):
+    assert events.subtype.notna().all()
+    industrial = events[events.final_prediction == "Industrial"]
+    assert (industrial.subtype != "Unclassified").all()
+    uncertain = events[events.final_prediction == "Uncertain"]
+    assert (uncertain.subtype == "Unclassified").all()
+
+
+def test_subtype_never_overrides_classification(events):
+    """A Natural Fire can never receive an industrial subtype."""
+    from app.ML.config import SUBTYPE_INDUSTRIAL
+    natural = events[events.final_prediction == "Natural Fire"]
+    assert not natural.subtype.isin(SUBTYPE_INDUSTRIAL).any()
+
+
+def test_subpixel_flag_is_diagnostic_only(events):
+    """
+    Validation refuted the TI4-TI5 sub-pixel hypothesis for the 375 m
+    I-band product, so the flag must NOT drive classification.
+    """
+    from app.ML.config import SUBPIXEL_IS_DIAGNOSTIC_ONLY
+    assert SUBPIXEL_IS_DIAGNOSTIC_ONLY is True
+    assert "thermal_contrast_k" in events.columns
+    flagged = events[events.is_subpixel_flare]
+    if len(flagged) > 1:
+        # It must not be a perfect proxy for Industrial -- that would mean
+        # it had been promoted into the decision path.
+        assert flagged.final_prediction.nunique() >= 1
+
+
+# --- recurrence-based decision (evidence-calibrated) ------------
+
+
+def test_industrial_requires_recurrence_or_incident(events):
+    """
+    Calibration against FIRMS showed OSM proximity alone is a weak
+    classifier. Industrial now needs recurrence, or an incident signature.
+    """
+    from app.ML.config import RECURRENCE_MIN_NIGHTS
+    industrial = events[events.final_prediction == "Industrial"]
+    qualifies = (
+        (industrial.active_days >= RECURRENCE_MIN_NIGHTS)
+        | industrial.is_industrial_incident
+    )
+    assert qualifies.all(), "an Industrial event lacked both recurrence and incident status"

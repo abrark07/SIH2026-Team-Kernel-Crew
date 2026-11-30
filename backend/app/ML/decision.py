@@ -39,10 +39,14 @@ import numpy as np
 import pandas as pd
 
 from .config import (
+    AMBIENT_WARM_TI5_K,
     BURST_MIN_NEIGHBORS,
     BURST_RADIUS_KM,
     BURST_WINDOW_DAYS,
     ENABLE_THREE_CLASS,
+    INCIDENT_FRP_PERCENTILE,
+    INCIDENT_MAX_NIGHTS,
+    RECURRENCE_MIN_NIGHTS,
     NATURAL_FIRE_OSM_VETO_KM,
     OSM_ENTITIES,
     OSM_EVIDENCE_RADIUS_KM,
@@ -94,6 +98,29 @@ def _burst_signature(row):
     return int(row.get("burst_neighbor_count", 0) or 0) >= BURST_MIN_NEIGHBORS
 
 
+def _recurrent(row):
+    """
+    True when the source has been detected on enough separate nights to
+    be a fixed installation rather than an episode.
+
+    This is the primary industrial evidence path, and it is deliberately
+    independent of the frozen K-Means behaviour label: that model's
+    "Persistent" cluster sits at roughly 12 active nights, which discards
+    the highly informative 3-11 night band. Calibrated against FIRMS'
+    own static-source labelling -- see config.RECURRENCE_MIN_NIGHTS.
+    """
+    return int(row.get("active_days", 0) or 0) >= RECURRENCE_MIN_NIGHTS
+
+
+def _ambient_warm(row):
+    """
+    True when the surrounding scene is thermally warm, as built-up
+    industrial land is and rural vegetation is not. An independent
+    (non-persistence) signal, used only to raise confidence.
+    """
+    return float(row.get("mean_bright_ti5", 0.0) or 0.0) >= AMBIENT_WARM_TI5_K
+
+
 def _static_compact(row):
     """True when the event sits still on a small, fixed footprint."""
     diameter = float(row.get("spatial_diameter_km", 0.0) or 0.0)
@@ -119,8 +146,15 @@ def apply_domain_decision(events_df):
             "Transient events cannot be elevated to Industrial."
         )
 
+    # Batch-relative severity gate for the incident path.
+    batch_frp = pd.Series(df.get("max_frp", 0.0)).astype(float)
+    severity_gate = (
+        float(np.percentile(batch_frp, INCIDENT_FRP_PERCENTILE))
+        if len(batch_frp) > 1 else float("inf")
+    )
+
     predictions, base_predictions, confidences, evidences = [], [], [], []
-    nearest_names, nearest_distances = [], []
+    nearest_names, nearest_distances, incidents = [], [], []
 
     for _, row in df.iterrows():
         persistent = row.get("behavior_type") == "Persistent"
@@ -144,6 +178,7 @@ def apply_domain_decision(events_df):
             predictions.append(base)
             confidences.append(0.85 if base == "Industrial" else 0.50)
             evidences.append(["V11 frozen rule (three-class refinement disabled)"])
+            incidents.append(False)
             continue
 
         # --- three-class refinement ---
@@ -153,18 +188,45 @@ def apply_domain_decision(events_df):
         static = _static_compact(row)
         evidence = []
 
-        if has_osm:
-            prediction = "Industrial"
-            confidence = 0.92 if persistent else 0.80
+        recurrent = _recurrent(row)
+        warm = _ambient_warm(row)
+        nights = int(row.get("active_days", 0) or 0)
+        is_incident = (
+            has_osm
+            and nights <= INCIDENT_MAX_NIGHTS
+            and float(row.get("max_frp", 0.0) or 0.0) >= severity_gate
+        )
+
+        # --- Industrial requires BEHAVIOURAL qualification ---
+        # Calibration against FIRMS static sources showed that OSM
+        # proximity alone is a weak classifier with the current sparse
+        # extract (29% precision against a 22% base rate): in densely
+        # built India a 5 km radius catches many vegetation fires. OSM
+        # therefore supplies attribution and confidence, not the class.
+        if recurrent and not spreading:
             evidence.append(
-                f"{entity_name.replace('_', ' ')} mapped {entity_distance:.2f} km away "
-                f"(within the {OSM_EVIDENCE_RADIUS_KM:.0f} km evidence radius)"
+                f"Detected on {nights} separate nights from a fixed position "
+                f"- recurrence above the {RECURRENCE_MIN_NIGHTS}-night industrial threshold"
             )
-            evidence.append(
-                f"{row.get('behavior_type')} thermal signature - detected on "
-                f"{int(row.get('active_days', 0))} of "
-                f"{int(row.get('duration_days', 0))} nights"
-            )
+            if has_osm:
+                prediction = "Industrial"
+                confidence = 0.90 if persistent else 0.84
+                evidence.append(
+                    f"{entity_name.replace('_', ' ')} mapped {entity_distance:.2f} km away "
+                    f"(within the {OSM_EVIDENCE_RADIUS_KM:.0f} km evidence radius)"
+                )
+            elif warm:
+                prediction = "Industrial"
+                confidence = 0.75
+                evidence.append(
+                    f"Warm background ({float(row.get('mean_bright_ti5', 0)):.0f} K) "
+                    "consistent with built-up industrial land, not rural vegetation"
+                )
+                evidence.append("No OSM match - candidate unmapped or unregistered facility")
+            else:
+                prediction = "Industrial"
+                confidence = 0.68
+                evidence.append("No OSM match and no warm-background corroboration")
             if static:
                 evidence.append("Static, compact footprint consistent with a fixed facility")
 
@@ -189,44 +251,52 @@ def apply_domain_decision(events_df):
                 f"No industrial infrastructure mapped within "
                 f"{NATURAL_FIRE_OSM_VETO_KM:.0f} km"
             )
-            if float(row.get("frp_cv", 0.0) or 0.0) >= SPREAD_MIN_FRP_CV:
-                evidence.append(
-                    f"Volatile radiative power (CV {row['frp_cv']:.2f}), "
-                    "unlike steady industrial output"
-                )
 
-        elif persistent and static:
+        elif has_osm and is_incident:
+            # Short and thermally extreme beside a mapped facility: an
+            # industrial INCIDENT, not an industrial source. Identity is
+            # supplied by OSM; severity supplies the urgency.
             prediction = "Industrial"
-            confidence = 0.72
+            confidence = 0.70
             evidence.append(
-                f"Persistent over {int(row.get('duration_days', 0))} days with a "
-                f"static {float(row.get('spatial_diameter_km', 0.0)):.2f} km footprint"
+                f"Industrial incident signature: {float(row.get('max_frp', 0)):.0f} MW peak "
+                f"over {nights} night(s) at a mapped "
+                f"{entity_name.replace('_', ' ')} {entity_distance:.2f} km away"
             )
             evidence.append(
-                "No OSM match - likely an unmapped or unregistered facility"
+                f"Peak radiative power is in the top "
+                f"{100 - INCIDENT_FRP_PERCENTILE}% of the analysed batch - "
+                "short duration, extreme output"
             )
 
-        elif persistent:
-            prediction = "Industrial"
-            confidence = 0.60
+        elif has_osm:
+            # Near a mapped facility but without recurrence. Measured
+            # precision for this case is 19% against a 16% base rate --
+            # indistinguishable from chance, so it is NOT called Industrial.
+            prediction = "Uncertain"
+            confidence = 0.45
             evidence.append(
-                f"Persistent over {int(row.get('duration_days', 0))} days, but "
-                "footprint is neither compact nor clearly spreading"
+                f"{entity_name.replace('_', ' ')} mapped {entity_distance:.2f} km away, "
+                f"but detected on only {nights} night(s)"
             )
-            evidence.append("No OSM corroboration - manual verification advised")
+            evidence.append(
+                "Proximity alone is not evidence of an industrial source in densely "
+                "built terrain - insufficient recurrence to confirm"
+            )
 
         else:
             prediction = "Uncertain"
             confidence = 0.40
             evidence.append(
-                f"Transient event ({int(row.get('active_days', 0))} active days) "
-                "with no industrial infrastructure nearby"
+                f"Transient event ({nights} active night(s)) with no industrial "
+                "infrastructure nearby"
             )
             evidence.append("Insufficient evidence for a confident call")
 
         predictions.append(prediction)
         confidences.append(confidence)
         evidences.append(evidence)
+        incidents.append(bool(is_incident and prediction == "Industrial"))
 
     df["base_prediction"] = base_predictions
     df["final_prediction"] = predictions
@@ -234,6 +304,7 @@ def apply_domain_decision(events_df):
     df["classification_evidence"] = evidences
     df["nearest_entity"] = nearest_names
     df["nearest_entity_km"] = nearest_distances
+    df["is_industrial_incident"] = incidents
 
     if ENABLE_THREE_CLASS:
         changed = int((df["base_prediction"] != df["final_prediction"]).sum())

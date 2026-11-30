@@ -128,6 +128,19 @@ def calculate_event_features(detections, event_mapping):
                     _max_pairwise_km(day_points[["latitude", "longitude"]].values),
                 )
 
+        # --- Real per-night series ---
+        # The detail view plots this. Carrying the actual observations
+        # means the chart never has to be synthesised from aggregates.
+        nightly = [
+            {
+                "date": str(pd.Timestamp(night_date).date()),
+                "max_frp": round(float(group["frp"].max()), 2),
+                "mean_frp": round(float(group["frp"].mean()), 2),
+                "detections": int(len(group)),
+            }
+            for night_date, group in pts_df.groupby("acq_date")
+        ]
+
         # --- Thermal properties ---
         frp_vals = pts_df["frp"]
         ti4_vals = pts_df["bright_ti4"]
@@ -154,6 +167,7 @@ def calculate_event_features(detections, event_mapping):
                 "spatial_diameter_km": spatial_diameter_km,
 
                 # extension: spread dynamics
+                "nightly": nightly,
                 "centroid_drift_km": centroid_drift_km,
                 "displacement_km": displacement_km,
                 "spread_rate_km_per_day": spread_rate_km_per_day,

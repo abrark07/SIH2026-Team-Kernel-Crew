@@ -25,6 +25,10 @@ class HealthResponse(BaseModel):
     firms_key_configured: bool
     osm_context_available: bool
     ml_artifacts_available: bool
+    population_grid_available: bool
+    sample_data_available: bool
+    storage_backend: str
+    alerts_enabled: bool
     latest_run_id: str | None = None
 
 
@@ -42,6 +46,10 @@ async def health_check() -> HealthResponse:
         version=settings.APP_VERSION,
         firms_key_configured=bool(settings.FIRMS_MAP_KEY),
         osm_context_available=(_BACKEND_ROOT / "data" / "osm_points.csv").exists(),
+        population_grid_available=(_BACKEND_ROOT / "data" / "population_grid.npz").exists(),
+        sample_data_available=(_BACKEND_ROOT / "data" / "viirs_jan2024_night.csv").exists(),
+        storage_backend=settings.STORAGE_BACKEND,
+        alerts_enabled=settings.ALERTS_ENABLED,
         ml_artifacts_available=(
             (artifacts / "scaler.joblib").exists()
             and (artifacts / "kmeans.joblib").exists()

@@ -35,9 +35,11 @@ from .config import (
     OSM_EVIDENCE_RADIUS_KM,
     PERSISTENCE_SATURATION_DAYS,
     PRIORITY_WEIGHTS,
+    PRIORITY_WEIGHTS_NO_POPULATION,
     RISK_HIGH_THRESHOLD,
     RISK_MEDIUM_THRESHOLD,
 )
+from .exposure import population_component
 
 logger = logging.getLogger(__name__)
 
@@ -100,13 +102,27 @@ def compute_priority(events_df):
         "proximity": proximity_component,
     }
 
+    # The exposure axis, when a population grid is installed.
+    population = df.get("population_nearby")
+    has_population = population is not None and pd.Series(population).notna().any()
+
+    if has_population:
+        components["population"] = population_component(population)
+        weights = PRIORITY_WEIGHTS
+        basis = "full"
+    else:
+        weights = PRIORITY_WEIGHTS_NO_POPULATION
+        basis = "no_population"
+
+    total_weight = sum(weights[name] for name in components)
     weighted = sum(
-        PRIORITY_WEIGHTS[name] * values for name, values in components.items()
-    )
+        weights[name] * values for name, values in components.items()
+    ) / total_weight
     priority = np.round(np.clip(weighted, 0, 1) * 10.0, 1)
 
     df["priority_score"] = priority
     df["risk_level"] = [_risk_level(s) for s in priority]
+    df["priority_basis"] = basis
     df["priority_components"] = [
         {
             name: round(float(values[i]), 3)
@@ -114,11 +130,10 @@ def compute_priority(events_df):
         }
         for i in range(len(df))
     ]
-    # Documented gap: needs a gridded population raster. Never invented.
-    df["population_nearby"] = None
 
     logger.info(
-        "Priority scoring: %d high, %d medium, %d low risk",
+        "Priority scoring (%s): %d high, %d medium, %d low risk",
+        basis,
         int((df["risk_level"] == "high").sum()),
         int((df["risk_level"] == "medium").sum()),
         int((df["risk_level"] == "low").sum()),

@@ -194,10 +194,22 @@ def test_limit_is_respected(client):
     assert len(client.get(f"{API}/events", params={"limit": 3}).json()["features"]) == 3
 
 
-def test_population_is_null_not_zero(client):
-    """Never invent a number we do not have."""
+def test_population_is_served_from_the_real_grid(client):
+    """Population now comes from WorldPop and must reach the API."""
+    from app.ML.exposure import get_population_grid
+    if not get_population_grid().available:
+        pytest.skip("population grid not installed")
     props = client.get(f"{API}/events").json()["features"][0]["properties"]
-    assert props["population_nearby"] is None
+    assert props["population_nearby"] is not None
+    assert props["population_nearby"] >= 0
+    assert props["population_band"] in {
+        "negligible", "low", "moderate", "high", "severe"
+    }
+
+
+def test_subtype_reaches_the_api(client):
+    props = client.get(f"{API}/events").json()["features"][0]["properties"]
+    assert props["subtype"] is not None
 
 
 # --- event detail -----------------------------------------------
@@ -211,9 +223,11 @@ def test_event_detail_carries_full_evidence_chain(client):
     assert body["classification"]["evidence"], "classification evidence missing"
     assert body["behavior"]["evidence"], "anomaly evidence missing"
     assert body["priority"]["components"], "priority breakdown missing"
-    assert set(body["priority"]["components"]) == {
-        "classification", "persistence", "thermal", "anomaly", "proximity"
-    }
+    expected = {"classification", "persistence", "thermal", "anomaly", "proximity"}
+    components = set(body["priority"]["components"])
+    # The population component is present whenever the grid is installed.
+    assert expected <= components
+    assert components <= expected | {"population"}
     assert body["spatial"]["spatial_diameter_km"] is not None
     assert body["industrial_context"]["nearest_osm"]
 

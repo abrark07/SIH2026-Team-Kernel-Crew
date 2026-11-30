@@ -30,6 +30,16 @@ class AnalysisRequest(BaseModel):
         description="Analysis period end (inclusive)",
         examples=["2026-08-31"],
     )
+    source: str = Field(
+        default="firms",
+        description=(
+            "'firms' queries the live NASA FIRMS API and needs FIRMS_MAP_KEY. "
+            "'sample' runs on the bundled VIIRS extract (India, Jan 2024) with "
+            "no key and no network - the same data the classifier was "
+            "validated against, so results are reproducible."
+        ),
+        examples=["sample"],
+    )
 
     @model_validator(mode="after")
     def validate_bbox_and_dates(self) -> "AnalysisRequest":
@@ -55,6 +65,11 @@ class AnalysisRequest(BaseModel):
         if south >= north:
             raise ValueError(
                 f"south ({south}) must be less than north ({north})"
+            )
+
+        if self.source not in ("firms", "sample"):
+            raise ValueError(
+                f"source must be 'firms' or 'sample', got '{self.source}'"
             )
 
         # Date ordering
@@ -87,6 +102,10 @@ class AnalysisRunStatus(BaseModel):
     """Response for GET /api/v1/analysis/runs/{run_id}."""
 
     run_id: str = Field(..., description="Unique identifier for this analysis run")
+    source: Optional[str] = Field(None, description="firms | sample")
+    alerts_sent: Optional[int] = Field(
+        None, description="Alerts dispatched when this run completed"
+    )
     status: str = Field(
         ...,
         description="queued | fetching | running | completed | failed",

@@ -1,0 +1,13 @@
+{
+  "zoom": 16,
+  "mosaic": 3,
+  "chip_px": 320,
+  "n_candidates": 24,
+  "n_controls": 12,
+  "imagery_failures": [],
+  "seed": 20262026,
+  "attribution": "Imagery: Esri, Maxar, Earthstar Geographics, and the GIS User Community",
+  "tile_cache_hits": 19,
+  "tiles_fetched": 305,
+  "tile_failures": 0
+}
