@@ -152,13 +152,6 @@ class SqlEventRepository:
                         f"INSERT INTO events ({columns}) VALUES ({placeholders})",
                         [_to_row(e) for e in events],
                     )
-                    # Populate the geometry column from the plain coordinates
-                    # so PostGIS can index and query it.
-                    await connection.execute(
-                        "UPDATE events SET geom = ST_SetSRID(ST_MakePoint(longitude, latitude), 4326) "
-                        "WHERE run_id = $1 AND geom IS NULL",
-                        run_id,
-                    )
         logger.info("Stored %d events for run %s in PostGIS", len(events), run_id)
 
     async def get_events(
@@ -289,11 +282,6 @@ class SqlDetectionRepository:
                     VALUES ($1::text::timestamptz, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
                     """,
                     rows,
-                )
-                await connection.execute(
-                    "UPDATE detections SET geom = ST_SetSRID(ST_MakePoint(longitude, latitude), 4326) "
-                    "WHERE run_id = $1 AND geom IS NULL",
-                    run_id,
                 )
         logger.info("Stored %d detections for run %s", len(rows), run_id)
         return len(rows)

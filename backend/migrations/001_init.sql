@@ -39,7 +39,10 @@ CREATE TABLE IF NOT EXISTS detections (
     acq_date     TIMESTAMPTZ NOT NULL,
     latitude     DOUBLE PRECISION NOT NULL,
     longitude    DOUBLE PRECISION NOT NULL,
-    geom         GEOMETRY(Point, 4326),
+    geom         GEOMETRY(Point, 4326)
+                 GENERATED ALWAYS AS
+                 (ST_SetSRID(ST_MakePoint(longitude, latitude), 4326))
+                 STORED,
     frp          REAL,
     bright_ti4   REAL,
     bright_ti5   REAL,
@@ -67,7 +70,14 @@ CREATE TABLE IF NOT EXISTS events (
     run_id                    TEXT NOT NULL REFERENCES analysis_runs(run_id) ON DELETE CASCADE,
     site_id                   TEXT,
     name                      TEXT,
-    geom                      GEOMETRY(Point, 4326) NOT NULL,
+    -- Derived, never written: a stored generated column guarantees geom is
+    -- always exactly the point described by longitude/latitude, for every
+    -- writer, forever.  ST_SetSRID and ST_MakePoint are IMMUTABLE, which is
+    -- what makes them legal here.
+    geom                      GEOMETRY(Point, 4326)
+                              GENERATED ALWAYS AS
+                              (ST_SetSRID(ST_MakePoint(longitude, latitude), 4326))
+                              STORED,
     latitude                  DOUBLE PRECISION NOT NULL,
     longitude                 DOUBLE PRECISION NOT NULL,
 

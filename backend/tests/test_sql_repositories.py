@@ -23,8 +23,10 @@ MIGRATION = Path(__file__).resolve().parents[1] / "migrations" / "001_init.sql"
 def _strip_spatial(sql: str) -> str:
     sql = re.sub(r"CREATE EXTENSION[^;]+;", "", sql, flags=re.I)
     sql = re.sub(r"SELECT create_hypertable\([^;]+;", "", sql, flags=re.I)
-    sql = re.sub(r"^\s*(geom|geofence)\s+GEOMETRY\s*\([^)]*\)[^,]*,\s*$", "", sql,
-                 flags=re.I | re.M)
+    # geom is a multi-line generated-column declaration; match through to the
+    # first line that ends the declaration with a comma.
+    sql = re.sub(r"^[ \t]*(geom|geofence)\s+GEOMETRY\b.*?,[ \t]*$", "", sql,
+                 flags=re.I | re.M | re.S)
     sql = re.sub(r"CREATE INDEX[^;]*USING GIST[^;]*;", "", sql, flags=re.I)
     return sql
 
