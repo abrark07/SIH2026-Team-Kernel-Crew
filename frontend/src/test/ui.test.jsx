@@ -198,6 +198,10 @@ describe("FacilityDetail", () => {
               base_classification: "Uncertain",
               confidence: 0.92,
               evidence: ["Power plant mapped 0.16 km away"],
+              subtype: "Gas Flare", subtype_confidence: 0.8,
+              subtype_evidence: ["Sub-pixel thermal contrast 48 K"],
+              is_industrial_incident: true, is_subpixel_flare: true,
+              thermal_contrast_k: 48.2,
             },
             behavior: {
               behavior_type: "Persistent",
@@ -214,9 +218,13 @@ describe("FacilityDetail", () => {
               osm_attributed: true, nearest_osm: {},
             },
             priority: {
-              score: 8.1, risk_level: "high",
-              components: { classification: 1, persistence: 0.07, thermal: 1, anomaly: 1, proximity: 0.97 },
-              population_nearby: null,
+              score: 8.1, risk_level: "high", basis: "full",
+              components: {
+                classification: 1, persistence: 0.07, thermal: 1,
+                anomaly: 1, proximity: 0.97, population: 0.87,
+              },
+              population_nearby: 96014, population_band: "high",
+              exposure_radius_km: 5.0,
             },
           }),
         };
@@ -234,9 +242,13 @@ describe("FacilityDetail", () => {
     expect(screen.getByText(/Why it ranks 8.1/)).toBeInTheDocument();
     // V11 disagreement must be surfaced, not hidden.
     expect(screen.getByText(/frozen V11 rule classified this as/)).toBeInTheDocument();
-    // No fabricated multi-year chart for a live event.
-    expect(screen.getByText(/Multi-year history requires the/)).toBeInTheDocument();
-    expect(screen.getByText(/no raster yet/)).toBeInTheDocument();
+    // Subtype and the incident flag must surface.
+    expect(screen.getByText("Gas Flare")).toBeInTheDocument();
+    expect(screen.getByText(/Industrial incident/)).toBeInTheDocument();
+    // Population is now real, and labelled with its exposure band.
+    expect(screen.getByText(/96,014/)).toBeInTheDocument();
+    // Nothing synthesised: only observed nights are plotted.
+    expect(screen.getByText(/Radiative power/)).toBeInTheDocument();
   });
 
   it("falls back to the demo record and labels it", async () => {

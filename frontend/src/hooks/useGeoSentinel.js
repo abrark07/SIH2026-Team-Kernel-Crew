@@ -10,8 +10,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   fetchDashboardSummary,
+  fetchHealth,
   fetchHotspots,
   fetchRunStatus,
+  fetchSampleCoverage,
   startAnalysis,
 } from "../api/hotspots";
 import { demoHotspots } from "../data/demoHotspots";
@@ -27,14 +29,20 @@ export function useGeoSentinel() {
   const [isDemo, setIsDemo] = useState(false);
   const [loading, setLoading] = useState(true);
   const [analysis, setAnalysis] = useState({ running: false, status: null, error: null });
+  const [health, setHealth] = useState(null);
+  const [sampleCoverage, setSampleCoverage] = useState(null);
 
   const pollTimer = useRef(null);
 
   const load = useCallback(async (signal) => {
-    const [live, liveSummary] = await Promise.all([
+    const [live, liveSummary, serverHealth, coverage] = await Promise.all([
       fetchHotspots({ signal }),
       fetchDashboardSummary(),
+      fetchHealth(),
+      fetchSampleCoverage(),
     ]);
+    setHealth(serverHealth);
+    setSampleCoverage(coverage);
 
     if (live && live.hotspots.length > 0) {
       setHotspots(live.hotspots);
@@ -99,6 +107,8 @@ export function useGeoSentinel() {
           error: run.error ?? null,
           detectionCount: run.detection_count,
           eventCount: run.event_count,
+          alertsSent: run.alerts_sent,
+          source: run.source,
         });
 
         if (TERMINAL.has(run.status)) {
@@ -120,6 +130,8 @@ export function useGeoSentinel() {
     isDemo,
     loading,
     analysis,
+    health,
+    sampleCoverage,
     runAnalysis,
     refresh: load,
   };

@@ -2,7 +2,9 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import PriorityWatchlist from "../components/PriorityWatchlist";
+import RunPanel from "../components/RunPanel";
 import ThermalMap from "../components/ThermalMap";
+import { behaviouralReportUrl } from "../api/hotspots";
 import { useGeoSentinel } from "../hooks/useGeoSentinel";
 
 function StatusBanner({ isDemo, analysis, summary, onRun }) {
@@ -40,7 +42,7 @@ function StatusBanner({ isDemo, analysis, summary, onRun }) {
           onClick={onRun}
           className="shrink-0 bg-teal text-ivory px-3 py-1 rounded text-xs hover:bg-teal/90"
         >
-          Run live analysis
+          Run analysis
         </button>
       </div>
     );
@@ -62,8 +64,16 @@ function StatusBanner({ isDemo, analysis, summary, onRun }) {
 }
 
 export default function Dashboard() {
-  const { hotspots, summary, isDemo, loading, analysis, runAnalysis } = useGeoSentinel();
+  const {
+    hotspots, summary, isDemo, loading, analysis, health, sampleCoverage, runAnalysis,
+  } = useGeoSentinel();
   const [selectedId, setSelectedId] = useState(null);
+  const [panelOpen, setPanelOpen] = useState(false);
+
+  function handleRun(options) {
+    setPanelOpen(false);
+    runAnalysis(options);
+  }
 
   if (loading) {
     return (
@@ -107,6 +117,24 @@ export default function Dashboard() {
           <Link to="/list" className="text-xs text-gold underline font-sans">
             Priority rankings
           </Link>
+          <Link to="/alerts" className="text-xs text-gold underline font-sans">
+            Alerts
+          </Link>
+          <button
+            onClick={() => setPanelOpen(true)}
+            className="text-xs bg-teal text-ivory px-3 py-1.5 rounded hover:bg-teal/90"
+          >
+            Run analysis
+          </button>
+          {!isDemo && (
+            <a
+              href={behaviouralReportUrl({ runId: summary?.latest_run_id })}
+              className="text-xs text-gold underline font-sans"
+              title="Download a filing-quality PDF with the full evidence chain"
+            >
+              Behavioural report (PDF)
+            </a>
+          )}
           <span className="text-xs text-charcoal font-mono">
             {hotspots.length} events &middot; {industrial} industrial &middot; {abnormal} abnormal
           </span>
@@ -117,7 +145,16 @@ export default function Dashboard() {
         isDemo={isDemo}
         analysis={analysis}
         summary={summary}
-        onRun={() => runAnalysis()}
+        onRun={() => setPanelOpen(true)}
+      />
+
+      <RunPanel
+        open={panelOpen}
+        onClose={() => setPanelOpen(false)}
+        onRun={handleRun}
+        running={analysis.running}
+        health={health}
+        sampleCoverage={sampleCoverage}
       />
 
       <div className="flex flex-1 min-h-0">

@@ -55,7 +55,33 @@ export const demoHotspots = [
     "baselineDurationDays": 2,
     "currentDurationDays": 8,
     "baselineFrequency": 6,
-    "currentFrequency": 14
+    "currentFrequency": 14,
+    "subtype": "Steel & Metal",
+    "subtypeConfidence": 80,
+    "subtypeEvidence": [
+      "Consistent with a steel & metal thermal signature"
+    ],
+    "isIncident": false,
+    "isSubpixelFlare": false,
+    "thermalContrast": 24.0,
+    "deviationBasis": "site",
+    "siteDeviation": 82,
+    "growthTrend": "rising",
+    "growthTrendPct": 34.0,
+    "persistence30d": 0.78,
+    "populationBand": "moderate",
+    "exposureRadiusKm": 5.0,
+    "landCover": null,
+    "registrationStatus": "Mapped facility",
+    "priorityBasis": "full",
+    "priorityComponents": {
+      "classification": 1.0,
+      "persistence": 1,
+      "thermal": 0.8,
+      "anomaly": 0.82,
+      "proximity": 0.9,
+      "population": 0.85
+    }
   },
   {
     "id": "HS-3312",
@@ -102,7 +128,33 @@ export const demoHotspots = [
     "baselineDurationDays": 2,
     "currentDurationDays": 4,
     "baselineFrequency": 7,
-    "currentFrequency": 10
+    "currentFrequency": 10,
+    "subtype": "Gas Flare",
+    "subtypeConfidence": 80,
+    "subtypeEvidence": [
+      "Consistent with a gas flare thermal signature"
+    ],
+    "isIncident": false,
+    "isSubpixelFlare": true,
+    "thermalContrast": 52.0,
+    "deviationBasis": "site",
+    "siteDeviation": 54,
+    "growthTrend": "rising",
+    "growthTrendPct": 34.0,
+    "persistence30d": 0.71,
+    "populationBand": "low",
+    "exposureRadiusKm": 5.0,
+    "landCover": null,
+    "registrationStatus": "Mapped facility",
+    "priorityBasis": "full",
+    "priorityComponents": {
+      "classification": 1.0,
+      "persistence": 1,
+      "thermal": 0.8,
+      "anomaly": 0.54,
+      "proximity": 0.9,
+      "population": 0.85
+    }
   },
   {
     "id": "HS-2201",
@@ -148,7 +200,33 @@ export const demoHotspots = [
     "baselineDurationDays": 2,
     "currentDurationDays": 2,
     "baselineFrequency": 12,
-    "currentFrequency": 12
+    "currentFrequency": 12,
+    "subtype": "Cement & Kiln",
+    "subtypeConfidence": 80,
+    "subtypeEvidence": [
+      "Consistent with a cement & kiln thermal signature"
+    ],
+    "isIncident": false,
+    "isSubpixelFlare": false,
+    "thermalContrast": 24.0,
+    "deviationBasis": "batch",
+    "siteDeviation": null,
+    "growthTrend": "stable",
+    "growthTrendPct": null,
+    "persistence30d": 0.78,
+    "populationBand": "low",
+    "exposureRadiusKm": 5.0,
+    "landCover": null,
+    "registrationStatus": "Mapped facility",
+    "priorityBasis": "full",
+    "priorityComponents": {
+      "classification": 1.0,
+      "persistence": 1,
+      "thermal": 0.8,
+      "anomaly": 0.11,
+      "proximity": 0.9,
+      "population": 0.85
+    }
   },
   {
     "id": "HS-9081",
@@ -194,7 +272,33 @@ export const demoHotspots = [
     "baselineDurationDays": null,
     "currentDurationDays": null,
     "baselineFrequency": null,
-    "currentFrequency": null
+    "currentFrequency": null,
+    "subtype": "Agricultural Burning",
+    "subtypeConfidence": 80,
+    "subtypeEvidence": [
+      "Consistent with a agricultural burning thermal signature"
+    ],
+    "isIncident": false,
+    "isSubpixelFlare": false,
+    "thermalContrast": 24.0,
+    "deviationBasis": "batch",
+    "siteDeviation": null,
+    "growthTrend": "seasonal",
+    "growthTrendPct": null,
+    "persistence30d": 0.22,
+    "populationBand": "low",
+    "exposureRadiusKm": 5.0,
+    "landCover": null,
+    "registrationStatus": "Unmapped",
+    "priorityBasis": "full",
+    "priorityComponents": {
+      "classification": 0.8,
+      "persistence": 1,
+      "thermal": 0.8,
+      "anomaly": 0.3,
+      "proximity": 0.0,
+      "population": 0.85
+    }
   },
   {
     "id": "HS-7734",
@@ -239,7 +343,31 @@ export const demoHotspots = [
     "baselineDurationDays": null,
     "currentDurationDays": null,
     "baselineFrequency": null,
-    "currentFrequency": null
+    "currentFrequency": null,
+    "subtype": "Unclassified",
+    "subtypeConfidence": 0,
+    "subtypeEvidence": [],
+    "isIncident": false,
+    "isSubpixelFlare": false,
+    "thermalContrast": 24.0,
+    "deviationBasis": "batch",
+    "siteDeviation": null,
+    "growthTrend": "rising",
+    "growthTrendPct": 34.0,
+    "persistence30d": 0.61,
+    "populationBand": "low",
+    "exposureRadiusKm": 5.0,
+    "landCover": null,
+    "registrationStatus": "Unmapped",
+    "priorityBasis": "full",
+    "priorityComponents": {
+      "classification": 0.8,
+      "persistence": 1,
+      "thermal": 0.8,
+      "anomaly": 0.3,
+      "proximity": 0.0,
+      "population": 0.85
+    }
   },
   {
     "id": "HS-5102",
@@ -285,7 +413,33 @@ export const demoHotspots = [
     "baselineDurationDays": 3,
     "currentDurationDays": 3,
     "baselineFrequency": 14,
-    "currentFrequency": 13
+    "currentFrequency": 13,
+    "subtype": "Steel & Metal",
+    "subtypeConfidence": 80,
+    "subtypeEvidence": [
+      "Consistent with a steel & metal thermal signature"
+    ],
+    "isIncident": false,
+    "isSubpixelFlare": false,
+    "thermalContrast": 24.0,
+    "deviationBasis": "batch",
+    "siteDeviation": null,
+    "growthTrend": "stable",
+    "growthTrendPct": null,
+    "persistence30d": 0.82,
+    "populationBand": "low",
+    "exposureRadiusKm": 5.0,
+    "landCover": null,
+    "registrationStatus": "Mapped facility",
+    "priorityBasis": "full",
+    "priorityComponents": {
+      "classification": 1.0,
+      "persistence": 1,
+      "thermal": 0.8,
+      "anomaly": 0.08,
+      "proximity": 0.9,
+      "population": 0.85
+    }
   },
   {
     "id": "HS-6218",
@@ -332,7 +486,33 @@ export const demoHotspots = [
     "baselineDurationDays": 2,
     "currentDurationDays": 5,
     "baselineFrequency": 8,
-    "currentFrequency": 11
+    "currentFrequency": 11,
+    "subtype": "Gas Flare",
+    "subtypeConfidence": 80,
+    "subtypeEvidence": [
+      "Consistent with a gas flare thermal signature"
+    ],
+    "isIncident": false,
+    "isSubpixelFlare": true,
+    "thermalContrast": 52.0,
+    "deviationBasis": "site",
+    "siteDeviation": 48,
+    "growthTrend": "rising",
+    "growthTrendPct": 34.0,
+    "persistence30d": 0.68,
+    "populationBand": "low",
+    "exposureRadiusKm": 5.0,
+    "landCover": null,
+    "registrationStatus": "Mapped facility",
+    "priorityBasis": "full",
+    "priorityComponents": {
+      "classification": 1.0,
+      "persistence": 1,
+      "thermal": 0.8,
+      "anomaly": 0.48,
+      "proximity": 0.9,
+      "population": 0.85
+    }
   },
   {
     "id": "HS-6844",
@@ -378,7 +558,33 @@ export const demoHotspots = [
     "baselineDurationDays": 3,
     "currentDurationDays": 3,
     "baselineFrequency": 16,
-    "currentFrequency": 16
+    "currentFrequency": 16,
+    "subtype": "Cement & Kiln",
+    "subtypeConfidence": 80,
+    "subtypeEvidence": [
+      "Consistent with a cement & kiln thermal signature"
+    ],
+    "isIncident": false,
+    "isSubpixelFlare": false,
+    "thermalContrast": 24.0,
+    "deviationBasis": "batch",
+    "siteDeviation": null,
+    "growthTrend": "stable",
+    "growthTrendPct": null,
+    "persistence30d": 0.88,
+    "populationBand": "moderate",
+    "exposureRadiusKm": 5.0,
+    "landCover": null,
+    "registrationStatus": "Mapped facility",
+    "priorityBasis": "full",
+    "priorityComponents": {
+      "classification": 1.0,
+      "persistence": 1,
+      "thermal": 0.8,
+      "anomaly": 0.06,
+      "proximity": 0.9,
+      "population": 0.85
+    }
   },
   {
     "id": "HS-3927",
@@ -424,7 +630,33 @@ export const demoHotspots = [
     "baselineDurationDays": 2,
     "currentDurationDays": 2,
     "baselineFrequency": 11,
-    "currentFrequency": 12
+    "currentFrequency": 12,
+    "subtype": "Thermal Power",
+    "subtypeConfidence": 80,
+    "subtypeEvidence": [
+      "Consistent with a thermal power thermal signature"
+    ],
+    "isIncident": false,
+    "isSubpixelFlare": false,
+    "thermalContrast": 24.0,
+    "deviationBasis": "batch",
+    "siteDeviation": null,
+    "growthTrend": "stable",
+    "growthTrendPct": null,
+    "persistence30d": 0.74,
+    "populationBand": "low",
+    "exposureRadiusKm": 5.0,
+    "landCover": null,
+    "registrationStatus": "Mapped facility",
+    "priorityBasis": "full",
+    "priorityComponents": {
+      "classification": 1.0,
+      "persistence": 1,
+      "thermal": 0.8,
+      "anomaly": 0.14,
+      "proximity": 0.9,
+      "population": 0.85
+    }
   },
   {
     "id": "HS-8455",
@@ -470,7 +702,33 @@ export const demoHotspots = [
     "baselineDurationDays": null,
     "currentDurationDays": null,
     "baselineFrequency": null,
-    "currentFrequency": null
+    "currentFrequency": null,
+    "subtype": "Agricultural Burning",
+    "subtypeConfidence": 80,
+    "subtypeEvidence": [
+      "Consistent with a agricultural burning thermal signature"
+    ],
+    "isIncident": false,
+    "isSubpixelFlare": false,
+    "thermalContrast": 24.0,
+    "deviationBasis": "batch",
+    "siteDeviation": null,
+    "growthTrend": "seasonal",
+    "growthTrendPct": null,
+    "persistence30d": 0.19,
+    "populationBand": "low",
+    "exposureRadiusKm": 5.0,
+    "landCover": null,
+    "registrationStatus": "Unmapped",
+    "priorityBasis": "full",
+    "priorityComponents": {
+      "classification": 0.8,
+      "persistence": 1,
+      "thermal": 0.8,
+      "anomaly": 0.3,
+      "proximity": 0.0,
+      "population": 0.85
+    }
   },
   {
     "id": "HS-8933",
@@ -516,7 +774,33 @@ export const demoHotspots = [
     "baselineDurationDays": null,
     "currentDurationDays": null,
     "baselineFrequency": null,
-    "currentFrequency": null
+    "currentFrequency": null,
+    "subtype": "Wildfire",
+    "subtypeConfidence": 80,
+    "subtypeEvidence": [
+      "Consistent with a wildfire thermal signature"
+    ],
+    "isIncident": false,
+    "isSubpixelFlare": false,
+    "thermalContrast": 24.0,
+    "deviationBasis": "batch",
+    "siteDeviation": null,
+    "growthTrend": "seasonal",
+    "growthTrendPct": null,
+    "persistence30d": 0.24,
+    "populationBand": "low",
+    "exposureRadiusKm": 5.0,
+    "landCover": null,
+    "registrationStatus": "Unmapped",
+    "priorityBasis": "full",
+    "priorityComponents": {
+      "classification": 0.8,
+      "persistence": 1,
+      "thermal": 0.8,
+      "anomaly": 0.3,
+      "proximity": 0.0,
+      "population": 0.85
+    }
   },
   {
     "id": "HS-4670",
@@ -561,7 +845,30 @@ export const demoHotspots = [
     "baselineDurationDays": null,
     "currentDurationDays": null,
     "baselineFrequency": null,
-    "currentFrequency": null
+    "currentFrequency": null,
+    "subtype": "Unclassified",
+    "subtypeConfidence": 0,
+    "subtypeEvidence": [],
+    "isIncident": false,
+    "isSubpixelFlare": false,
+    "thermalContrast": 24.0,
+    "deviationBasis": "batch",
+    "siteDeviation": null,
+    "growthTrend": "rising",
+    "growthTrendPct": 34.0,
+    "persistence30d": 0.55,
+    "populationBand": "low",
+    "exposureRadiusKm": 5.0,
+    "landCover": null,
+    "registrationStatus": "Mapped facility",
+    "priorityBasis": "full",
+    "priorityComponents": {
+      "classification": 0.8,
+      "persistence": 1,
+      "thermal": 0.8,
+      "anomaly": 0.3,
+      "proximity": 0.9,
+      "population": 0.85
+    }
   }
-]
-;
+];

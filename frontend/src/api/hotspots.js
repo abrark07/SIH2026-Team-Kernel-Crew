@@ -33,6 +33,15 @@ export function adaptFeature(feature) {
 
     classification: props.classification ?? "Uncertain",
     baseClassification: props.base_classification ?? null,
+    subtype: props.subtype ?? null,
+    subtypeConfidence:
+      props.subtype_confidence != null
+        ? Math.round(props.subtype_confidence * 100)
+        : null,
+    subtypeEvidence: props.subtype_evidence ?? [],
+    isIncident: props.is_industrial_incident ?? false,
+    isSubpixelFlare: props.is_subpixel_flare ?? false,
+    thermalContrast: props.thermal_contrast_k ?? null,
     // Backend confidence is 0-1; the UI speaks percent.
     confidence:
       props.classification_confidence != null
@@ -44,10 +53,19 @@ export function adaptFeature(feature) {
     behaviorStatus: props.behavior_status ?? "Normal",
     anomalyScore: props.anomaly_score ?? null,
     anomalyEvidence: props.anomaly_evidence ?? [],
+    deviationBasis: props.deviation_basis ?? null,
+    siteDeviation: props.site_deviation ?? null,
+    growthTrend: props.growth_trend ?? null,
+    growthTrendPct: props.growth_trend_pct ?? null,
+    persistence30d: props.persistence_30d ?? null,
 
     priorityScore: props.priority_score ?? null,
     riskLevel: props.risk_level ?? null,
     population: props.population_nearby ?? null,
+    populationBand: props.population_band ?? null,
+    exposureRadiusKm: props.exposure_radius_km ?? null,
+    landCover: props.land_cover ?? null,
+    registrationStatus: props.osm_attributed ? "Mapped facility" : "Unmapped",
 
     firstDetected: props.first_detected ?? null,
     lastDetected: props.last_detected ?? null,
@@ -105,6 +123,15 @@ export async function fetchEventDetail(eventId) {
 
       classification: d.classification?.classification ?? "Uncertain",
       baseClassification: d.classification?.base_classification ?? null,
+      subtype: d.classification?.subtype ?? null,
+      subtypeConfidence:
+        d.classification?.subtype_confidence != null
+          ? Math.round(d.classification.subtype_confidence * 100)
+          : null,
+      subtypeEvidence: d.classification?.subtype_evidence ?? [],
+      isIncident: d.classification?.is_industrial_incident ?? false,
+      isSubpixelFlare: d.classification?.is_subpixel_flare ?? false,
+      thermalContrast: d.classification?.thermal_contrast_k ?? null,
       confidence:
         d.classification?.confidence != null
           ? Math.round(d.classification.confidence * 100)
@@ -116,11 +143,21 @@ export async function fetchEventDetail(eventId) {
       anomalyScore: d.behavior?.anomaly_score ?? null,
       anomalyMethod: d.behavior?.anomaly_method ?? null,
       anomalyEvidence: d.behavior?.evidence ?? [],
+      deviationBasis: d.behavior?.deviation_basis ?? null,
+      siteDeviation: d.behavior?.site_deviation ?? null,
+      growthTrend: d.behavior?.growth_trend ?? null,
+      growthTrendPct: d.behavior?.growth_trend_pct ?? null,
+      persistence30d: d.behavior?.persistence_30d ?? null,
+      baselineMedianFrp: d.behavior?.baseline_median_frp ?? null,
+      baselineActiveNights: d.behavior?.baseline_active_nights ?? null,
 
       priorityScore: d.priority?.score ?? null,
       riskLevel: d.priority?.risk_level ?? null,
       priorityComponents: d.priority?.components ?? null,
       population: d.priority?.population_nearby ?? null,
+      populationBand: d.priority?.population_band ?? null,
+      exposureRadiusKm: d.priority?.exposure_radius_km ?? null,
+      priorityBasis: d.priority?.basis ?? null,
 
       firstDetected: d.temporal?.first_detected ?? null,
       lastDetected: d.temporal?.last_detected ?? null,
@@ -133,6 +170,7 @@ export async function fetchEventDetail(eventId) {
       maxFrp: d.thermal?.max_frp ?? null,
       frpCv: d.thermal?.frp_cv ?? null,
       brightness: d.thermal?.max_brightness ?? null,
+      nightly: d.thermal?.nightly ?? [],
 
       diameterKm: d.spatial?.spatial_diameter_km ?? null,
       driftKm: d.spatial?.centroid_drift_km ?? null,
@@ -142,6 +180,9 @@ export async function fetchEventDetail(eventId) {
       nearestEntityLabel: d.industrial_context?.nearest_entity_label ?? null,
       nearestEntityKm: d.industrial_context?.nearest_entity_km ?? null,
       osmAttributed: d.industrial_context?.osm_attributed ?? false,
+      registrationStatus: d.industrial_context?.osm_attributed
+        ? "Mapped facility"
+        : "Unmapped",
       nearestOsm: d.industrial_context?.nearest_osm ?? {},
     };
   } catch (err) {
@@ -170,19 +211,40 @@ export async function checkBackendHealth() {
 /** India bounding box; the backend caps the window at MAX_ANALYSIS_DAYS. */
 export const INDIA_BBOX = [68.0, 6.0, 97.5, 37.5];
 
-export async function startAnalysis({ bbox = INDIA_BBOX, days = 30 } = {}) {
-  const end = new Date();
-  const start = new Date();
-  start.setDate(start.getDate() - days);
+/** Named regions so a demo does not require typing coordinates. */
+export const REGIONS = [
+  { id: "india", label: "All India", bbox: INDIA_BBOX },
+  { id: "gujarat", label: "Gujarat industrial belt", bbox: [68.0, 20.0, 74.5, 24.8] },
+  { id: "odisha", label: "Odisha / Jharkhand steel corridor", bbox: [83.0, 19.0, 88.0, 24.0] },
+  { id: "punjab", label: "Punjab / Haryana (stubble belt)", bbox: [73.8, 28.0, 78.0, 32.6] },
+  { id: "south", label: "Andhra / Telangana coast", bbox: [77.0, 12.5, 85.0, 19.5] },
+];
+
+export async function fetchSampleCoverage() {
+  try {
+    return await getJSON("/analysis/sample-coverage");
+  } catch {
+    return { available: false };
+  }
+}
+
+export async function startAnalysis({
+  bbox = INDIA_BBOX, startDate, endDate, days = 30, source = "sample",
+} = {}) {
+  let start = startDate;
+  let end = endDate;
+  if (!start || !end) {
+    const to = new Date();
+    const from = new Date();
+    from.setDate(from.getDate() - days);
+    start = from.toISOString().slice(0, 10);
+    end = to.toISOString().slice(0, 10);
+  }
 
   const response = await fetch(`${V1}/analysis/run`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      bbox,
-      start_date: start.toISOString().slice(0, 10),
-      end_date: end.toISOString().slice(0, 10),
-    }),
+    body: JSON.stringify({ bbox, start_date: start, end_date: end, source }),
   });
 
   const body = await response.json().catch(() => ({}));
@@ -192,6 +254,61 @@ export async function startAnalysis({ bbox = INDIA_BBOX, days = 30 } = {}) {
   return body;
 }
 
+export async function fetchHealth() {
+  try {
+    return await getJSON("/health");
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchSubscriptions() {
+  try {
+    return await getJSON("/alerts/subscriptions");
+  } catch {
+    return [];
+  }
+}
+
+export async function createSubscription(payload) {
+  const response = await fetch(`${V1}/alerts/subscriptions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.detail || "Could not create subscription");
+  return body;
+}
+
 export async function fetchRunStatus(runId) {
   return getJSON(`/analysis/runs/${encodeURIComponent(runId)}`);
+}
+
+
+/** Download the behavioural report PDF for a run. */
+export function behaviouralReportUrl({ runId, minPriority } = {}) {
+  const params = new URLSearchParams();
+  if (runId) params.set("run_id", runId);
+  if (minPriority != null) params.set("min_priority", String(minPriority));
+  const query = params.toString();
+  return `${V1}/reports/behavioural${query ? `?${query}` : ""}`;
+}
+
+export async function fetchAlertDeliveries(limit = 50) {
+  try {
+    return await getJSON(`/alerts/deliveries?limit=${limit}`);
+  } catch (err) {
+    console.warn("fetchAlertDeliveries failed:", err.message);
+    return [];
+  }
+}
+
+export async function evaluateAlerts(runId) {
+  const response = await fetch(`${V1}/alerts/evaluate/${encodeURIComponent(runId)}`, {
+    method: "POST",
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.detail || "Alert evaluation failed");
+  return body;
 }

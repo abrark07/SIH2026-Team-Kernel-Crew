@@ -12,12 +12,17 @@ import { count, num, percent, DASH } from "../data/format";
  * previous unguarded `population.toLocaleString()` white-screened the
  * dashboard the moment real data arrived.
  */
+// A watchlist is a shortlist. Rendering thousands of rows is both slow
+// and useless -- an officer works down from the top.
+const MAX_ROWS = 50;
+
 export default function PriorityWatchlist({ hotspots, selectedId, onSelectHotspot }) {
-  const ranked = [...hotspots].sort(
+  const sorted = [...hotspots].sort(
     (a, b) => (b.priorityScore ?? 0) - (a.priorityScore ?? 0)
   );
+  const ranked = sorted.slice(0, MAX_ROWS);
 
-  if (ranked.length === 0) {
+  if (sorted.length === 0) {
     return (
       <div className="w-full h-full bg-ivory border-l border-charcoal/20 p-6">
         <h2 className="font-serif text-lg text-teal font-bold">Priority Watchlist</h2>
@@ -32,7 +37,14 @@ export default function PriorityWatchlist({ hotspots, selectedId, onSelectHotspo
     <div className="w-full h-full bg-ivory border-l border-charcoal/20 p-4 overflow-y-auto">
       <h2 className="font-serif text-lg text-teal font-bold">Priority Watchlist</h2>
       <p className="text-xs text-gray-500 mb-3">
-        Ranked by classification, persistence, thermal intensity and behavioural deviation
+        Ranked by classification, persistence, thermal intensity, exposure and
+        behavioural deviation
+        {sorted.length > MAX_ROWS && (
+          <span className="block mt-0.5 text-gray-400">
+            Top {MAX_ROWS} of {sorted.length.toLocaleString()} events &middot; full set in
+            Priority rankings
+          </span>
+        )}
       </p>
 
       {ranked.map((h, i) => {
@@ -67,6 +79,14 @@ export default function PriorityWatchlist({ hotspots, selectedId, onSelectHotspo
                 >
                   {behavior.label}
                 </span>
+                {h.isIncident && (
+                  <span
+                    className="text-[10px] text-white px-1.5 py-0.5 rounded bg-red-700"
+                    title="Short, thermally extreme event at a mapped facility"
+                  >
+                    Incident
+                  </span>
+                )}
               </div>
             </div>
 

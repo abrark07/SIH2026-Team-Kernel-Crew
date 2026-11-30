@@ -7,11 +7,13 @@ import { count, num, percent } from "../data/format";
 import { useGeoSentinel } from "../hooks/useGeoSentinel";
 
 const ALL = "All";
+const PAGE_SIZE = 100;
 
 export default function ListView() {
   const { hotspots, isDemo, loading } = useGeoSentinel();
   const [classFilter, setClassFilter] = useState(ALL);
   const [behaviorFilter, setBehaviorFilter] = useState(ALL);
+  const [shown, setShown] = useState(PAGE_SIZE);
 
   const ranked = useMemo(
     () =>
@@ -21,6 +23,7 @@ export default function ListView() {
         .sort((a, b) => (b.priorityScore ?? 0) - (a.priorityScore ?? 0)),
     [hotspots, classFilter, behaviorFilter]
   );
+  const page = ranked.slice(0, shown);
 
   if (loading) {
     return (
@@ -41,9 +44,10 @@ export default function ListView() {
             Segregated by source type, ranked by the composite priority score
           </p>
         </div>
-        <Link to="/" className="text-gold underline font-sans text-sm">
-          Back to map
-        </Link>
+        <div className="flex gap-4">
+          <Link to="/" className="text-gold underline font-sans text-sm">Map</Link>
+          <Link to="/alerts" className="text-gold underline font-sans text-sm">Alerts</Link>
+        </div>
       </div>
 
       {isDemo && (
@@ -99,8 +103,8 @@ export default function ListView() {
             <table className="w-full border-collapse">
               <thead>
                 <tr className="text-xs uppercase tracking-wider text-gray-500 border-b border-charcoal/20">
-                  {["Rank", "Location", "Type", "Behaviour", "Priority", "Confidence",
-                    "Active nights", "Peak FRP", "Nearest facility"].map((heading) => (
+                  {["Rank", "Location", "Type", "Subtype", "Behaviour", "Priority",
+                    "Population", "Active nights", "Trend", "Registration"].map((heading) => (
                     <th key={heading} className="text-left py-2 font-sans font-normal whitespace-nowrap">
                       {heading}
                     </th>
@@ -108,7 +112,7 @@ export default function ListView() {
                 </tr>
               </thead>
               <tbody>
-                {ranked.map((h, i) => (
+                {page.map((h, i) => (
                   <tr
                     key={h.id}
                     className={`border-b border-charcoal/10 hover:bg-gold/5 ${
@@ -133,6 +137,9 @@ export default function ListView() {
                         style={{ background: classStyleOf(h.classification).color }}
                       />
                       <span className="text-xs">{classStyleOf(h.classification).label}</span>
+                    </td>
+                    <td className="py-3 text-xs whitespace-nowrap">
+                      {h.subtype && h.subtype !== "Unclassified" ? h.subtype : "—"}
                     </td>
                     <td className="py-3">
                       <span
@@ -177,6 +184,19 @@ export default function ListView() {
                 ))}
               </tbody>
             </table>
+          )}
+
+          {ranked.length > page.length && (
+            <div className="mt-5 text-center">
+              <button
+                onClick={() => setShown((n) => n + PAGE_SIZE)}
+                className="text-sm text-teal border border-teal/30 rounded px-4 py-2
+                           hover:bg-teal/5"
+              >
+                Show more &mdash; {page.length.toLocaleString()} of{" "}
+                {ranked.length.toLocaleString()}
+              </button>
+            </div>
           )}
         </div>
       </div>
