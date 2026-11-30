@@ -307,8 +307,9 @@ export default function FacilityDetail() {
               </p>
             ) : (
               <p className="text-xs text-charcoal/80">
-                No mapped industrial infrastructure within 10 km. This may be an
-                unregistered facility or a non-industrial source.
+                No mapped industrial infrastructure within 10 km &mdash; a candidate{" "}
+                <span className="font-semibold">unmapped</span> source. Absence from
+                OpenStreetMap reflects map coverage, not registration status.
               </p>
             )}
           </div>

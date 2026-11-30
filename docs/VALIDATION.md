@@ -131,9 +131,9 @@ agricultural burning from being swept in.
 
 | FIRMS reference ↓ / GeoSentinel → | Industrial | Natural Fire | Uncertain | total |
 |---|---|---|---|---|
-| **static land source** | 196 | 358 | 492 | 1,046 |
-| **vegetation fire** | 67 | 932 | 2,793 | 3,792 |
-| **total** | 263 | 1,290 | 3,285 | 4,838 |
+| **static land source** | 200 | 358 | 488 | 1,046 |
+| **vegetation fire** | 75 | 932 | 2,785 | 3,792 |
+| **total** | 275 | 1,290 | 3,273 | 4,838 |
 
 **Recall is intentionally low.** FIRMS marks a source static from a
 persistence mask alone. We additionally require that an event not be
@@ -141,10 +141,12 @@ spreading or bursting before asserting "Industrial", and route the remainder
 to "Uncertain" by design. For an alerting product, a false positive costs an
 operator's trust; a conservative "Uncertain" costs nothing.
 
-**The 492 static sources we route to Uncertain are an operational finding,
+**The 488 static sources we route to Uncertain are an operational finding,
 not a classifier error**: FIRMS says static, OpenStreetMap has no facility.
-These are candidate **unmapped or unregistered industrial sites** — arguably
-the most actionable output the system produces.
+These are candidate **unmapped industrial sites** — arguably the most
+actionable output the system produces. "Unmapped" describes OpenStreetMap
+coverage, not registration or legality; `GROUND_TRUTH.md` reports a blinded
+high-resolution imagery check of this exact population.
 
 ---
 

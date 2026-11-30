@@ -222,7 +222,7 @@ def apply_domain_decision(events_df):
                     f"Warm background ({float(row.get('mean_bright_ti5', 0)):.0f} K) "
                     "consistent with built-up industrial land, not rural vegetation"
                 )
-                evidence.append("No OSM match - candidate unmapped or unregistered facility")
+                evidence.append("No OSM match - candidate unmapped industrial source")
             else:
                 prediction = "Industrial"
                 confidence = 0.68

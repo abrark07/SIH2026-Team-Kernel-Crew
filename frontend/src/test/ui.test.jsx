@@ -265,4 +265,63 @@ describe("FacilityDetail", () => {
     renderAt("/facility/EVT-99999", <FacilityDetail />, "/facility/:id");
     await waitFor(() => expect(screen.getByText("Event not found")).toBeInTheDocument());
   });
+
+  // An unmapped source is the project's headline finding, so the words used to
+  // describe it matter.  Absence from OpenStreetMap is evidence about the map;
+  // it is not evidence that a facility is unregistered or unlawful, and the UI
+  // must never say otherwise.
+  it("describes a source with no OSM match as unmapped, never unregistered", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url) => {
+      if (!String(url).includes("/events/EVT-00042")) {
+        return { ok: false, status: 404, json: async () => ({}) };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          event_id: "EVT-00042",
+          name: "Unmapped thermal source - 23.557, 87.240",
+          location: { latitude: 23.557, longitude: 87.24 },
+          classification: {
+            classification: "Industrial", base_classification: "Industrial",
+            confidence: 0.75,
+            evidence: ["No OSM match - candidate unmapped industrial source"],
+            subtype: "Industrial (Other)", subtype_confidence: 0.6,
+            subtype_evidence: [], is_industrial_incident: false,
+            is_subpixel_flare: false, thermal_contrast_k: 12.0,
+          },
+          behavior: {
+            behavior_type: "Persistent", behavior_status: "Normal",
+            anomaly_score: 40, anomaly_method: "isolation_forest", evidence: [],
+          },
+          temporal: { active_days: 10, duration_days: 13, detection_count: 24, persistence_pct: 77 },
+          thermal: { mean_frp: 4.1, max_frp: 5.48, frp_cv: 0.3, max_brightness: 330.0 },
+          spatial: { spatial_diameter_km: 1.888, centroid_drift_km: 0.2, spread_rate_km_per_day: 0.0, burst_neighbor_count: 0 },
+          industrial_context: {
+            nearest_entity_label: null, nearest_entity_km: null,
+            osm_attributed: false, nearest_osm: {},
+          },
+          priority: {
+            score: 7.5, risk_level: "high", basis: "full",
+            components: { classification: 1, persistence: 0.77, thermal: 0.4, anomaly: 0.4, proximity: 0, population: 0.6 },
+            population_nearby: 147769, population_band: "high", exposure_radius_km: 5.0,
+          },
+        }),
+      };
+    }));
+
+    const { container } = renderAt("/facility/EVT-00042", <FacilityDetail />, "/facility/:id");
+    await waitFor(() =>
+      expect(screen.getByText(/Unmapped thermal source/)).toBeInTheDocument()
+    );
+
+    // The bounded claim is stated, with its reason.
+    expect(screen.getByText(/No mapped industrial infrastructure within 10 km/))
+      .toBeInTheDocument();
+    expect(screen.getByText(/reflects map coverage, not registration status/))
+      .toBeInTheDocument();
+
+    // And the overclaim never appears in anything the user can read.
+    expect(container.textContent).not.toMatch(/unregistered|illegal|unlicen[sc]ed/i);
+  });
 });

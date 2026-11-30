@@ -302,3 +302,93 @@ numbers attached and the design already corrected, is the difference between
 a prototype and an engineering result. A negative result that prevents a
 wrong design is worth more than a positive one confirming a design we already
 had.
+
+---
+
+## ADR-014 — Say "unmapped". Never "unregistered", never "illegal"
+
+**Status** Accepted
+
+**Context.** The project's headline finding is that 46.7% of FIRMS-confirmed
+persistent thermal sources in India have no mapped industrial facility within
+10 km. The natural shorthand for this is "unregistered facility", and the
+project drifted into exactly that shorthand without anyone deciding to. By the
+time it was caught the word had reached four places: the ML evidence chain
+(`decision.py`), the facility detail page in the UI, and two documents.
+
+The shorthand is wrong, and wrong in a way that matters. OpenStreetMap is a
+volunteer map with uneven rural coverage in India. Absence from it is evidence
+about **the map**. Asserting that a source is *unregistered* is a claim about a
+legal register we have never consulted; *illegal* is worse still. A pollution
+control board judge would identify this immediately, and rightly treat
+everything else in the system with more suspicion as a result.
+
+**Decision.** User-facing output says "unmapped", with the reason attached.
+The UI now reads: *"No mapped industrial infrastructure within 10 km — a
+candidate unmapped source. Absence from OpenStreetMap reflects map coverage,
+not registration status."*
+
+Enforced by `tests/test_language_discipline.py`, which fails the build if
+`unregistered`, `illegal`, `unlicensed` or `unauthorised` appears anywhere in
+`backend/app/` or `frontend/src/`. A deliberate exception can be marked with a
+trailing `lang-ok` comment. The scanner asserts it found files, so a broken
+path cannot make it pass vacuously. `ui.test.jsx` additionally asserts the
+rendered DOM of an unmapped event contains none of these words.
+
+**Rejected.** Relying on review. The drift happened *because* nobody was
+reviewing for it, and the same wording appeared independently in four places.
+
+**Scope.** Prose documentation is excluded: a human writing a paragraph can
+hold a caveat in the same breath, and `GROUND_TRUTH.md` deliberately uses the
+word in order to rule it out.
+
+**Consequence.** The claim the project makes is now exactly the claim its
+evidence supports. Upgrading "unmapped" to "unregistered" remains possible, but
+requires cross-referencing an authoritative register — which is roadmap work,
+not a word change.
+
+---
+
+## ADR-015 — Published metrics must be arithmetically self-consistent, and a test must check
+
+**Status** Accepted
+
+**Context.** While fixing ADR-014, the confusion matrix in `VALIDATION.md`
+§2.4 — labelled "(final)" — was found to disagree with the headline metrics in
+the same document:
+
+| | Industrial | Natural Fire | Uncertain | total |
+|---|---|---|---|---|
+| published (stale) | 196 / 67 / 263 | 358 / 932 / 1,290 | 492 / 2,793 / 3,285 | 1,046 / 3,792 / 4,838 |
+| actual | 200 / 75 / 275 | 358 / 932 / 1,290 | 488 / 2,785 / 3,273 | 1,046 / 3,792 / 4,838 |
+
+Both versions sum correctly, so no internal check caught it. The diagnosis came
+from arithmetic: the stale matrix implies precision 196/263 = **74.52%** and
+recall 196/1046 = **18.74%** — which are *exactly* the "before" figures quoted
+in ADR-009's identity-vs-incident trade-off table later in the same document.
+The matrix was not randomly stale. It was the **pre-split** matrix, left in
+place and mislabelled "(final)" when the headline was updated.
+
+This is the most dangerous class of documentation error: every individual
+number is plausible, the table adds up, and only a cross-check between two
+distant parts of the document reveals it.
+
+**Decision.** `tests/test_docs_consistency.py` recomputes precision, recall and
+F1 from the published matrix and asserts they match the published headline to
+within 0.05 pts, checks that rows and columns add up, and checks that the prose
+count of static sources routed to Uncertain matches the matrix cell. The tests
+are pure arithmetic over the markdown — no model, no database, no imagery — so
+they run in under a second on every push.
+
+Verified by restoring the stale matrix: the guard fails with
+*"Precision in the headline table is 72.73%, but the confusion matrix in
+section 2.4 implies 74.52%."*
+
+**Rejected.** Generating `VALIDATION.md` from the validation script. That
+removes drift but also removes the prose judgement that makes the document
+worth reading. A consistency check preserves both.
+
+**Consequence.** Numbers in the validation document can still be wrong, but
+they can no longer be *inconsistently* wrong, and the most likely failure mode —
+updating one figure and forgetting its matrix — is now a build failure.
+

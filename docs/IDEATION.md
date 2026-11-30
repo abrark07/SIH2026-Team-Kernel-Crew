@@ -87,13 +87,19 @@ actually trying to do:
 | **Industrial safety officer** | "Is anything wrong at *my* sites tonight?" | Abnormal-behaviour alerts attributed to a named facility, with the evidence |
 | **Disaster management authority** | "What needs a response team, ranked?" | Priority watchlist across a region, natural fires separated from industry |
 | **GIS analyst** | "Give me defensible layers, not a black box" | GeoJSON API, evidence chains, V11 base prediction preserved for audit |
-| **Environmental / pollution board** | "Which thermal sources are unregistered?" | Persistent industrial signatures with *no* OSM match — candidate unmapped facilities |
+| **Environmental / pollution board** | "Which thermal sources aren't in our records?" | Persistent industrial signatures with *no* OSM match — candidate **unmapped** sources. OSM absence is a proxy for, not proof of, absence from an official register |
 | **NTRO / strategic** | "Monitor wide areas without continuous inspection" | Nationwide sweep, reproducible, self-hostable, open API |
 
-The unregistered-facility use case is worth emphasising: a persistent, static,
+The unmapped-source use case is worth emphasising: a persistent, static,
 compact thermal source with **no mapped industrial infrastructure within 10 km**
 is one of the most operationally interesting things this system can surface, and
 it falls out of the architecture for free.
+
+The claim is deliberately bounded. OpenStreetMap is a volunteer map with uneven
+rural coverage in India, so absence from it is evidence about *the map*, not
+about a facility's legal standing. GeoSentinel says **unmapped**; upgrading that
+to "unregistered" would require cross-referencing an authoritative register,
+which this system does not do.
 
 ---
 

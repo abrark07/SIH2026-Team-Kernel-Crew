@@ -9,6 +9,45 @@ Format: newest first. Tags — **Fixed** · **Added** · **Changed** ·
 
 ---
 
+## 2026-11-30 — Phase 0: language correctness and documentation integrity
+
+First phase of the post-ground-truth build. Scope deliberately small: make the
+project's central claim say exactly what its evidence supports, and make both
+properties enforceable rather than remembered.
+
+**Fixed** — Four places claimed or implied a legal status the data cannot
+establish, calling an unmapped thermal source "unregistered": the ML evidence
+chain (`ML/decision.py`), the facility detail page, `IDEATION.md` (×2) and
+`VALIDATION.md`. All now say "unmapped", with the reason attached. See ADR-014.
+
+**Fixed** — The confusion matrix in `VALIDATION.md` §2.4, labelled "(final)",
+was the **pre-split** matrix from before the identity-vs-incident decision. It
+implied precision 74.52% and recall 18.74% while the document's own headline
+claimed 72.73% and 19.12%. Corrected to the live figures (200 / 358 / 488;
+75 / 932 / 2,785; 275 / 1,290 / 3,273). See ADR-015.
+
+**Added** — `tests/test_language_discipline.py`: scans the 63 production source
+files in `backend/app/` and `frontend/src/` and fails the build on
+`unregistered`, `illegal`, `unlicensed` or `unauthorised`, with a `lang-ok`
+escape hatch. Test files are out of scope — the guard caught its own sibling
+`ui.test.jsx`, which names the word in order to assert its absence. Verified to
+fail on an injected violation in `decision.py`. Backend suite: 73 → 140
+collected, 137 passed, 3 skipped.
+
+**Added** — `tests/test_docs_consistency.py`: recomputes precision, recall and
+F1 from the published confusion matrix and asserts agreement with the published
+headline, row/column sums, and the prose Uncertain count. Verified to fail on
+the restored stale matrix.
+
+**Added** — `ui.test.jsx` renders an event with no OSM match and asserts both
+that the bounded wording is present and that the rendered DOM contains none of
+the forbidden words.
+
+**Docs** — `docs/BUILD_LOG.md` opened as the running record of findings and
+decisions for this build.
+
+---
+
 ## 2026-10-13 (evening) — Prototype completion and live verification
 
 Deployment deliberately deferred. This cycle made the prototype genuinely
